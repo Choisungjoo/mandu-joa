@@ -42,6 +42,8 @@ Each provider is one Spring bean. It implements a base interface plus only the c
 | `NOT_FOUND` | Location → `REMOVED_AT_PROVIDER` |
 | `PERMANENT` | Record, back off, no fast retry |
 
+- **Connection checks:** the engine calls `checkConnection` at the start of every run, and the Connections card can call it through a **Test connection** action. The result updates `connected_accounts.status` (`ACTIVE`, `REAUTH_REQUIRED` or `ERROR`) and a new `connected_accounts.last_checked_at` column (added in the same migration as the `MOCK` row; the Java entity gains the field). The Connections card shows both. A failed check skips the run and is recorded like any other failure (`sync_errors` + backoff).
+- **Publishing is not wired in this ticket.** The engine never calls `ReplyPublisher`. Only a future `response_publications` flow will call it, and only after a person approves the `response_drafts` entry (CLAUDE.md). In this ticket it is exercised by the mock's tests only.
 - `ProviderRegistry` (in `application/sync`, since it checks the database) collects the beans. Startup fails if two share a `code`. A check that runs after Flyway (on `ApplicationReadyEvent`) fails startup if a provider `code` has no row in `integration_providers`. Neither check lives in `provider/`, which may not use `persistence`.
 
 ### 2. Polling engine (`application/sync` + `job/`)
