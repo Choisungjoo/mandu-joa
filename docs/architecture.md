@@ -93,7 +93,7 @@ From `CLAUDE.md`:
 1. Put the `@Scheduled` class in `job/`. It only calls an `application` service.
 2. Give it a switch `app.<job>.enabled` and set it **explicitly in all three profile files** (a missing switch means ON).
 3. If two instances must not run it at once, take a PostgreSQL advisory lock inside the application service's transaction, as `RetentionService` does (`pg_try_advisory_xact_lock` with a constant key). The job class stays a thin trigger.
-4. Record the outcome and failures in the database and show them on a screen. Do not copy retention's current outcome handling: it keeps the last run in memory only ([inspection](inspection.md), risk 1).
+4. Record the outcome and failures in the database and show them on a screen, following retention (ADR [0004](decisions/0004-job-outcomes-in-database.md)): `SYSTEM` audit events `<job>.completed`, `<job>.failed` and `<job>.skipped`, with the failure recorded by the application service in a `REQUIRES_NEW` transaction. Provider syncs use `sync_runs` and `sync_errors` instead.
 
 ### Add an endpoint
 
