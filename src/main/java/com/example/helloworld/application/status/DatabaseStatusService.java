@@ -1,6 +1,7 @@
 package com.example.helloworld.application.status;
 
 import com.example.helloworld.application.retention.RetentionService;
+import com.example.helloworld.application.status.DatabaseStatus.Activity;
 import com.example.helloworld.application.status.DatabaseStatus.Connection;
 import com.example.helloworld.application.status.DatabaseStatus.Health;
 import com.example.helloworld.application.status.DatabaseStatus.Migration;
@@ -12,6 +13,8 @@ import com.example.helloworld.application.status.DatabaseStatus.Retention;
 import com.example.helloworld.application.status.DatabaseStatus.Sync;
 import com.example.helloworld.application.status.DatabaseStatus.TableStat;
 import com.example.helloworld.config.RetentionProperties;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.zaxxer.hikari.HikariDataSource;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -23,6 +26,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationInfo;
@@ -40,20 +44,21 @@ import org.springframework.stereotype.Service;
 public class DatabaseStatusService {
 
     private static final int FAILING_THRESHOLD = 3;
+    private static final int RECENT_ACTIVITY = 10;
 
     private final JdbcTemplate jdbc;
     private final DataSource dataSource;
     private final Flyway flyway;
     private final RetentionProperties retentionProps;
-    private final RetentionService retentionService;
+    private final ObjectMapper json;
 
     public DatabaseStatusService(JdbcTemplate jdbc, DataSource dataSource, Flyway flyway,
-                                 RetentionProperties retentionProps, RetentionService retentionService) {
+                                 RetentionProperties retentionProps, ObjectMapper json) {
         this.jdbc = jdbc;
         this.dataSource = dataSource;
         this.flyway = flyway;
         this.retentionProps = retentionProps;
-        this.retentionService = retentionService;
+        this.json = json;
     }
 
     public DatabaseStatus snapshot() {
@@ -61,13 +66,14 @@ public class DatabaseStatusService {
         Connection connection = connection();
         if (!connection.up()) {
             return new DatabaseStatus(now, Health.DOWN, List.of("Database is unreachable: " + connection.error()),
-                    connection, null, List.of(), retention(false), null);
+                    connection, null, List.of(), retention(false), null, List.of());
         }
 
         Migrations migrations = migrations();
         List<TableStat> tables = safe(this::tables, List.of());
         Retention retention = retention(true);
         Sync sync = safe(this::sync, null);
+        List<Activity> activity = safe(this::recentActivity, List.of());
 
         List<String> warnings = new ArrayList<>();
         if (migrations.error() != null) warnings.add("Could not read migration history: " + migrations.error());
@@ -84,7 +90,7 @@ public class DatabaseStatusService {
         if (sync == null) warnings.add("Could not read sync status");
 
         Health health = warnings.isEmpty() ? Health.OK : Health.WARNING;
-        return new DatabaseStatus(now, health, warnings, connection, migrations, tables, retention, sync);
+        return new DatabaseStatus(now, health, warnings, connection, migrations, tables, retention, sync, activity);
     }
 
     private Connection connection() {
@@ -154,23 +160,63 @@ public class DatabaseStatusService {
         } catch (IllegalArgumentException ignored) {
             // Invalid cron is reported by the scheduler at startup.
         }
-        var last = retentionService.lastRun();
-        Map<String, Integer> lastCounts = null;
-        if (last != null && last.report() != null) {
-            var r = last.report();
-            lastCounts = new LinkedHashMap<>();
-            lastCounts.put("reviews", r.reviews());
-            lastCounts.put("interactions", r.interactions());
-            lastCounts.put("locations", r.locations());
-            lastCounts.put("syncErrors", r.syncErrors());
-            lastCounts.put("syncRuns", r.syncRuns());
-            lastCounts.put("auditEvents", r.auditEvents());
-        }
+        LastRun last = dbUp ? safe(this::lastRetentionRun, null) : null;
         List<ProviderRetention> providers = dbUp ? safe(this::providerRetention, List.of()) : List.of();
         return new Retention(retentionProps.enabled(), retentionProps.cron(), nextRun,
-                last == null ? null : last.at(), lastCounts, last == null ? null : last.error(),
+                last == null ? null : last.at(), last == null ? null : last.result(),
+                last == null ? null : last.counts(), last == null ? null : last.error(),
                 providers, retentionProps.syncRunDays(), retentionProps.syncErrorDays(),
                 retentionProps.auditEventDays());
+    }
+
+    private record LastRun(Instant at, String result, Map<String, Integer> counts, String error) {}
+
+    /** The latest retention outcome, from its audit event (ADR 0004). */
+    private LastRun lastRetentionRun() {
+        List<LastRun> rows = jdbc.query("""
+                SELECT action, occurred_at, changes::text AS changes
+                FROM audit_events
+                WHERE action IN (?, ?, ?)
+                ORDER BY occurred_at DESC
+                LIMIT 1
+                """, (rs, i) -> toLastRun(rs.getString("action"), instant(rs, "occurred_at"), rs.getString("changes")),
+                RetentionService.COMPLETED, RetentionService.FAILED, RetentionService.SKIPPED);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    private LastRun toLastRun(String action, Instant at, String changes) {
+        String result = action.substring(action.indexOf('.') + 1);
+        Map<String, Object> details = parse(changes);
+        if (RetentionService.COMPLETED.equals(action)) {
+            Map<String, Integer> counts = new LinkedHashMap<>();
+            details.forEach((k, v) -> counts.put(k, v instanceof Number n ? n.intValue() : 0));
+            return new LastRun(at, result, counts, null);
+        }
+        if (RetentionService.FAILED.equals(action)) {
+            Object error = details.get("error");
+            return new LastRun(at, result, null, error == null ? "unknown error" : error.toString());
+        }
+        return new LastRun(at, result, null, null);
+    }
+
+    private Map<String, Object> parse(String changes) {
+        if (changes == null) return Map.of();
+        try {
+            return json.readValue(changes, new TypeReference<LinkedHashMap<String, Object>>() {});
+        } catch (Exception e) {
+            return Map.of();
+        }
+    }
+
+    private List<Activity> recentActivity() {
+        return jdbc.query("""
+                SELECT occurred_at, actor_type, actor_label, action, entity_type, entity_id, changes::text AS changes
+                FROM audit_events
+                ORDER BY occurred_at DESC
+                LIMIT ?
+                """, (rs, i) -> new Activity(instant(rs, "occurred_at"), rs.getString("actor_type"),
+                rs.getString("actor_label"), rs.getString("action"), rs.getString("entity_type"),
+                rs.getObject("entity_id", UUID.class), rs.getString("changes")), RECENT_ACTIVITY);
     }
 
     private List<ProviderRetention> providerRetention() {

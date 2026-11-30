@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import type { DatabaseStatus, Health, Migrations, Retention, Sync, TableStat } from './types';
+import type { Activity, DatabaseStatus, Health, Migrations, Retention, Sync, TableStat } from './types';
 import { formatBytes, formatDate, formatNumber, formatRelative } from './format';
 
 const API_URL = '/api/status/database';
@@ -100,6 +100,7 @@ export function App() {
             {status.migrations && <MigrationsCard migrations={status.migrations} />}
             <RetentionCard retention={status.retention} />
             {status.sync && <SyncCard sync={status.sync} />}
+            <ActivityCard activity={status.recentActivity} />
             {status.tables.length > 0 && <TablesCard tables={status.tables} />}
           </div>
         </>
@@ -221,11 +222,14 @@ function stateTone(state: string): 'ok' | 'warn' | 'bad' {
 }
 
 function RetentionCard({ retention: r }: { retention: Retention }) {
-  const lastRun = r.lastRunError
-    ? <span className="error-text">failed {formatRelative(r.lastRunAt)}</span>
-    : r.lastRunAt
-      ? <span title={formatDate(r.lastRunAt)}>{formatRelative(r.lastRunAt)}</span>
-      : <span className="muted">not since app start</span>;
+  // From the latest retention.* audit event, so it survives restarts (ADR 0004).
+  const lastRun = r.lastRunResult === 'failed'
+    ? <span className="error-text" title={formatDate(r.lastRunAt)}>failed {formatRelative(r.lastRunAt)}</span>
+    : r.lastRunResult === 'skipped'
+      ? <span className="muted" title={formatDate(r.lastRunAt)}>skipped {formatRelative(r.lastRunAt)} (another instance)</span>
+      : r.lastRunAt
+        ? <span title={formatDate(r.lastRunAt)}>{formatRelative(r.lastRunAt)}</span>
+        : <span className="muted">never</span>;
   return (
     <Card title="Retention">
       <Stats
@@ -301,6 +305,36 @@ function SyncCard({ sync: s }: { sync: Sync }) {
       ) : (
         <p className="muted small">No sync errors recorded.</p>
       )}
+    </Card>
+  );
+}
+
+function ActivityCard({ activity }: { activity: Activity[] }) {
+  return (
+    <Card title="Recent activity" wide>
+      {activity.length === 0 ? (
+        <p className="muted small">No activity recorded yet.</p>
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr><th>When</th><th>Actor</th><th>Action</th><th>Target</th><th>Details</th></tr>
+            </thead>
+            <tbody>
+              {activity.map((a, i) => (
+                <tr key={`${a.occurredAt}-${i}`}>
+                  <td title={formatDate(a.occurredAt)}>{formatRelative(a.occurredAt)}</td>
+                  <td>{a.actorLabel ?? a.actorType.toLowerCase()}</td>
+                  <td className="mono">{a.action}</td>
+                  <td className="mono">{a.entityType ? `${a.entityType}${a.entityId ? ` ${a.entityId.slice(0, 8)}` : ''}` : '—'}</td>
+                  <td className="mono small">{a.details ?? '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="muted small">From <span className="mono">audit_events</span>, newest first.</p>
     </Card>
   );
 }

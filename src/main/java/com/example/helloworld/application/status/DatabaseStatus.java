@@ -3,6 +3,7 @@ package com.example.helloworld.application.status;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /** Snapshot of database health, rendered by the status page and returned as JSON. */
 public record DatabaseStatus(
@@ -13,7 +14,8 @@ public record DatabaseStatus(
         Migrations migrations,
         List<TableStat> tables,
         Retention retention,
-        Sync sync) {
+        Sync sync,
+        List<Activity> recentActivity) {
 
     public enum Health { OK, WARNING, DOWN }
 
@@ -31,9 +33,13 @@ public record DatabaseStatus(
 
     public record TableStat(String name, long estimatedRows, long totalBytes, Instant lastAnalyzedAt) {}
 
+    /**
+     * {@code lastRun*} come from the latest {@code retention.*} audit event (ADR 0004);
+     * {@code lastRunResult} is {@code completed}, {@code failed}, {@code skipped} or null if none.
+     */
     public record Retention(
             boolean enabled, String cron, Instant nextRunAt,
-            Instant lastRunAt, Map<String, Integer> lastRunCounts, String lastRunError,
+            Instant lastRunAt, String lastRunResult, Map<String, Integer> lastRunCounts, String lastRunError,
             List<ProviderRetention> providers,
             int syncRunDays, int syncErrorDays, int auditEventDays) {}
 
@@ -47,4 +53,9 @@ public record DatabaseStatus(
 
     public record RecentError(
             Instant occurredAt, String providerCode, String errorCode, Integer httpStatus, String message) {}
+
+    /** One row of {@code audit_events}, newest first. */
+    public record Activity(
+            Instant occurredAt, String actorType, String actorLabel, String action,
+            String entityType, UUID entityId, String details) {}
 }

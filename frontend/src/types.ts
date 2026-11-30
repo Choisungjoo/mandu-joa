@@ -1,4 +1,4 @@
-// Mirrors com.example.helloworld.status.DatabaseStatus (served by /api/status/database).
+// Mirrors com.example.helloworld.application.status.DatabaseStatus (served by /api/status/database).
 
 export type Health = 'OK' | 'WARNING' | 'DOWN';
 
@@ -60,6 +60,7 @@ export interface Retention {
   cron: string;
   nextRunAt: string | null;
   lastRunAt: string | null;
+  lastRunResult: 'completed' | 'failed' | 'skipped' | null;
   lastRunCounts: Record<string, number> | null;
   lastRunError: string | null;
   providers: ProviderRetention[];
@@ -86,6 +87,16 @@ export interface Sync {
   recentErrors: RecentError[];
 }
 
+export interface Activity {
+  occurredAt: string;
+  actorType: 'USER' | 'SYSTEM' | 'PROVIDER';
+  actorLabel: string | null;
+  action: string;
+  entityType: string | null;
+  entityId: string | null;
+  details: string | null;
+}
+
 export interface DatabaseStatus {
   checkedAt: string;
   health: Health;
@@ -95,4 +106,5 @@ export interface DatabaseStatus {
   tables: TableStat[];
   retention: Retention;
   sync: Sync | null;
+  recentActivity: Activity[];
 }
