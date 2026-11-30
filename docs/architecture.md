@@ -1,7 +1,7 @@
 # Architecture
 
 - **Ticket:** 1 — "its extension points are documented"
-- **Describes:** `main` at `ac256a7`, after ADR [0001](decisions/0001-kotlin-for-new-code.md), [0002](decisions/0002-environment-profiles.md) and [0003](decisions/0003-layered-packages.md)
+- **Describes:** `main` at `2807a83`, after ADR [0001](decisions/0001-kotlin-for-new-code.md)–[0005](decisions/0005-provider-interface-and-polling-engine.md)
 - **See also:** [inspection.md](inspection.md) — the state before those ADRs; project rules in `CLAUDE.md` (local)
 
 ## 1. Runtime
@@ -23,12 +23,12 @@ Top-level packages under `com.example.helloworld` are layers; inside each, sub-p
 
 | Package | Holds | Today |
 |---|---|---|
-| `api` | HTTP controllers: request and response only | `HelloController`, `status.DatabaseStatusController` |
-| `application` | Use cases, business logic, transactions | `retention.RetentionService`, `status.DatabaseStatusService`, `status.DatabaseStatus` |
-| `persistence` | Entities, repositories, SQL | `BaseEntity`; `audit`, `integration`, `organization`, `review` (incl. `ProviderRecordUpserter`), `sync` |
-| `provider` | External integrations behind interfaces | empty (planned) |
-| `job` | `@Scheduled` entry points | `RetentionScheduler` |
-| `config` | Configuration properties and startup checks | `RetentionProperties`, `ProfileSafetyCheck` |
+| `api` | HTTP controllers: request and response only | `HelloController`, `status.DatabaseStatusController`, `sync.SyncController` |
+| `application` | Use cases, business logic, transactions | `retention.RetentionService`, `status.*`, `sync.SyncEngine`, `sync.PollingService`, `sync.ConnectionsService`, `sync.ProviderRegistry`, `sync.DevDataSeeder` |
+| `persistence` | Entities, repositories, SQL | `BaseEntity`; `audit`, `integration`, `organization`, `review` (incl. `ProviderRecordUpserter`), `sync` (incl. `SyncStore`, all engine SQL) |
+| `provider` | External integrations behind interfaces | `ProviderIntegration` and capability interfaces, models, `ProviderException`, `CredentialStore`; `mock.MockProvider`, `mock.MockRemote` |
+| `job` | `@Scheduled` entry points | `RetentionScheduler`, `PollingScheduler` |
+| `config` | Configuration properties and startup checks | `RetentionProperties`, `PollingProperties`, `ProfileSafetyCheck` |
 
 ```
 api ──▶ application ──▶ persistence
@@ -36,7 +36,7 @@ job ──▶ application ──▶ provider (interfaces)
 config may be used by any layer
 ```
 
-`ArchitectureTest.kt` (ArchUnit) enforces these rules on main code (tests are excluded): `api` and `job` are not used by anyone, `application` only by `api` and `job`, `persistence` and `provider` only by `application`. A wrong import fails the build. `provider` is an optional layer: the rule applies as soon as its first class exists.
+`ArchitectureTest.kt` (ArchUnit) enforces these rules on main code (tests are excluded): `api` and `job` are not used by anyone, `application` only by `api` and `job`, `persistence` and `provider` only by `application`. A wrong import fails the build.
 
 ## 3. Profiles and configuration
 
@@ -47,6 +47,9 @@ config may be used by any layer
 | Status screen (`app.status.enabled`) | on | off; `APP_STATUS_ENABLED=true` turns it on | off; turning it on is refused |
 | Retention job (`app.retention.enabled`) | off | on | on |
 | Log level (`com.example.helloworld`) | DEBUG | INFO | INFO |
+| Provider mode (`app.provider.mode`) | `mock` | `live` | `live` (`mock` refused) |
+| Demo data (`app.mock.seed`) | true | false | false |
+| Polling (`app.polling.enabled`) | true | true | true |
 
 - `application.properties` holds shared settings and `spring.profiles.default=dev`. `compose.yaml` sets `SPRING_PROFILES_ACTIVE=dev`.
 - **`ProfileSafetyCheck`** (Kotlin, registered in `META-INF/spring.factories`) runs before any bean or database connection. In `staging`/`prod` it refuses a missing URL, user or password and the dev password. In `prod` it also refuses `app.status.enabled` true (including when missing) and `app.provider.mode=mock`.
@@ -79,14 +82,17 @@ From `CLAUDE.md`:
 
 ## 6. Extension points
 
-### Add a provider integration (planned)
+### Add a provider integration
 
-1. Add a row to `integration_providers` with a new migration (`V<n>__….sql`), including `content_retention_days` and `disconnected_purge_days` (both used by retention and the status screen).
-2. Put the integration in `provider/<name>`, behind an interface the `application` layer uses. Only `application` may depend on `provider`.
-3. The provider returns plain data (no entities). The `application` service maps it and writes it through `ProviderRecordUpserter`, so deduplication on provider IDs keeps working. `provider` must not use `persistence`.
-4. Credentials: store only a reference in `connected_accounts.credential_ref`; tokens come from the secret store.
-5. Mock vs real data: a setting such as `app.provider.mode=mock|live` is **planned, not implemented** — only the prod refusal of `mock` exists in `ProfileSafetyCheck`. Mock runs locally in `dev`; staging and prod use real providers.
-6. Record sync failures in `sync_errors` and show them on a screen.
+The mock provider (`provider/mock`, `MOCK` row in V6) is the working example; ADR [0005](decisions/0005-provider-interface-and-polling-engine.md) has the full design.
+
+1. Add a row to `integration_providers` with a new migration (`V<n>__….sql`), including `content_retention_days` and `disconnected_purge_days`.
+2. Add a Spring bean in `provider/<name>` implementing `ProviderIntegration` and `LocationSource` (required) plus the capabilities it supports: `ReviewSource`, `InteractionSource`, `ReplyPublisher`. Gate it with a property (the mock uses `app.provider.mode=mock`, with no match when missing).
+3. Return plain data (`Page<T>`, `ProviderReview`, …) with stable non-blank external IDs and `updated` times; throw `ProviderException` with a category (`AUTH_EXPIRED`, `RATE_LIMITED`, `TRANSIENT`, `NOT_FOUND`, `PERMANENT`). `provider` must not use `persistence`; the engine maps and writes through `ProviderRecordUpserter`.
+4. `ProviderRegistry` fails startup on a duplicate code or a missing `LocationSource`, and after Flyway if the code has no `integration_providers` row.
+5. Credentials: store only a reference in `connected_accounts.credential_ref`; `CredentialStore` resolves it (today `ReferenceOnlyCredentialStore`; a real secret store comes with the Google ticket).
+6. Nothing else changes: `SyncEngine` handles leases, paging, incremental sync, backoff and errors (`sync_runs`, `sync_errors`), and the Connections card on `/status/` shows it. `ReplyPublisher` is not called by the engine; only a future approved-draft flow may call it.
+7. Tests run with `app.polling.enabled=false` and `app.mock.seed=false` (Surefire system properties); a test that needs them sets them explicitly.
 
 ### Add a scheduled job
 
