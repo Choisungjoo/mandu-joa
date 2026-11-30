@@ -87,6 +87,56 @@ export interface Sync {
   recentErrors: RecentError[];
 }
 
+// Mirrors com.example.helloworld.application.sync.ConnectionsView (served by /api/sync/connections).
+
+export interface AccountRow {
+  id: string;
+  organizationName: string;
+  providerCode: string;
+  providerName: string;
+  externalAccountId: string;
+  displayName: string | null;
+  status: 'ACTIVE' | 'REAUTH_REQUIRED' | 'DISCONNECTED' | 'ERROR';
+  lastCheckedAt: string | null;
+  lastSyncedAt: string | null;
+}
+
+export interface ConfigurationRow {
+  id: string;
+  accountId: string;
+  resourceType: 'LOCATIONS' | 'REVIEWS' | 'INTERACTIONS';
+  locationName: string | null;
+  locationStatus: string | null;
+  enabled: boolean;
+  intervalSeconds: number;
+  nextRunAt: string;
+  lastRunAt: string | null;
+  lastSuccessAt: string | null;
+  consecutiveFailures: number;
+  running: boolean;
+  lastRunStatus: 'RUNNING' | 'SUCCEEDED' | 'PARTIAL' | 'FAILED' | null;
+  lastError: string | null;
+}
+
+export interface RunRow {
+  id: string;
+  configurationId: string | null;
+  resourceType: string;
+  locationName: string | null;
+  trigger: 'SCHEDULED' | 'MANUAL' | 'WEBHOOK';
+  status: 'RUNNING' | 'SUCCEEDED' | 'PARTIAL' | 'FAILED';
+  startedAt: string;
+  finishedAt: string | null;
+  fetched: number;
+  created: number;
+  updated: number;
+}
+
+export interface Connections {
+  accounts: { account: AccountRow; configurations: ConfigurationRow[] }[];
+  recentRuns: RunRow[];
+}
+
 export interface Activity {
   occurredAt: string;
   actorType: 'USER' | 'SYSTEM' | 'PROVIDER';

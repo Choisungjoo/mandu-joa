@@ -29,12 +29,36 @@ import java.net.InetAddress
 import java.time.Instant
 import java.util.UUID
 
+/** A value that is either a [Left] or a [Right]. */
+sealed interface Either<out L, out R> {
+    data class Left<L>(val value: L) : Either<L, Nothing>
+    data class Right<R>(val value: R) : Either<Nothing, R>
+
+    fun <T> fold(left: (L) -> T, right: (R) -> T): T = when (this) {
+        is Left -> left(value)
+        is Right -> right(value)
+    }
+}
+
 /** What started a run; stored in `sync_runs.trigger_type`. */
 enum class SyncTrigger { SCHEDULED, MANUAL, WEBHOOK }
 
 /** Outcome of [SyncEngine.sync]. [runId] is null when no run was started. */
 data class SyncResult(val status: Status, val runId: UUID? = null, val counts: Counts = Counts(), val error: String? = null) {
-    enum class Status { SUCCEEDED, PARTIAL, FAILED, ALREADY_RUNNING, NOT_FOUND }
+    enum class Status {
+        SUCCEEDED, PARTIAL, FAILED,
+        /** The connection is already syncing (or, for a scheduled run, the configuration is no longer due). */
+        ALREADY_RUNNING,
+        NOT_FOUND,
+        /** The account is disconnected; it has to be reconnected first. */
+        DISCONNECTED,
+    }
+}
+
+/** A lease held for one run; pass it to [SyncEngine.execute]. */
+class ClaimedRun internal constructor(internal val context: Context, internal val owner: String, internal val trigger: SyncTrigger) {
+    val configurationId: UUID get() = context.configurationId
+    val organizationId: UUID get() = context.organizationId
 }
 
 /**
@@ -72,19 +96,37 @@ class SyncEngine(
         }
     }
 
-    fun sync(configurationId: UUID, trigger: SyncTrigger): SyncResult {
-        val context = store.context(configurationId) ?: return SyncResult(SyncResult.Status.NOT_FOUND)
+    /** Claims and runs in one go (scheduled and test use). */
+    fun sync(configurationId: UUID, trigger: SyncTrigger): SyncResult =
+        claim(configurationId, trigger).fold({ execute(it) }, { it })
+
+    /**
+     * Claims the lease for one run. Returns the claim, or the reason no run can start. A manual
+     * request claims first, so it can answer "already running" at once, then runs in the background.
+     */
+    fun claim(configurationId: UUID, trigger: SyncTrigger): Either<ClaimedRun, SyncResult> {
+        val context = store.context(configurationId) ?: return Either.Right(SyncResult(SyncResult.Status.NOT_FOUND))
+        if (context.accountStatus == DISCONNECTED) return Either.Right(SyncResult(SyncResult.Status.DISCONNECTED))
         val owner = "$instance:${UUID.randomUUID()}"
         val claimed = tx.execute {
             store.claim(configurationId, owner, props.leaseSeconds, requireDue = trigger == SyncTrigger.SCHEDULED)
         } == true
-        if (!claimed) return SyncResult(SyncResult.Status.ALREADY_RUNNING)
+        return if (claimed) Either.Left(ClaimedRun(context, owner, trigger))
+        else Either.Right(SyncResult(SyncResult.Status.ALREADY_RUNNING))
+    }
 
+    /** Gives a claim back without running it (for example when the background queue is full). */
+    fun abandon(claimed: ClaimedRun) {
+        tx.executeWithoutResult { store.release(claimed.configurationId, claimed.owner) }
+    }
+
+    /** Runs a claimed configuration to the end; every outcome is recorded. */
+    fun execute(claimed: ClaimedRun): SyncResult {
         val progress = Progress()
         return try {
-            run(context, trigger, owner, progress)
+            run(claimed.context, claimed.trigger, claimed.owner, progress)
         } catch (e: Exception) {
-            fail(context, owner, progress, e)
+            fail(claimed.context, claimed.owner, progress, e)
         }
     }
 
@@ -248,6 +290,7 @@ class SyncEngine(
     )
 
     private companion object {
+        const val DISCONNECTED = "DISCONNECTED"
         const val LOCATIONS = "LOCATIONS"
         const val REVIEWS = "REVIEWS"
         const val INTERACTIONS = "INTERACTIONS"

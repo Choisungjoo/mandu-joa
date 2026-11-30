@@ -142,3 +142,20 @@ tfoot td { color: var(--muted); font-weight: 600; border-bottom: none; }
 
 .warn-text { color: var(--warn); }
 .error-text { color: var(--bad); }
+
+/* Connections card (ADR 0005) */
+.connection + .connection { margin-top: 20px; }
+.connection-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.connection-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
