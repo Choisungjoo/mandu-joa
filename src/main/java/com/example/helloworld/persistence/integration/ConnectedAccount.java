@@ -61,6 +61,10 @@ public class ConnectedAccount extends BaseEntity {
     @Column(name = "last_synced_at")
     private Instant lastSyncedAt;
 
+    /** When the provider's connection check last ran; its result is {@link #getStatus()} (ADR 0005). */
+    @Column(name = "last_checked_at")
+    private Instant lastCheckedAt;
+
     protected ConnectedAccount() {}
 
     public ConnectedAccount(Organization organization, String providerCode, String externalAccountId) {
@@ -95,4 +99,6 @@ public class ConnectedAccount extends BaseEntity {
     public @Nullable Instant getDisconnectedAt() { return disconnectedAt; }
     public @Nullable Instant getLastSyncedAt() { return lastSyncedAt; }
     public void setLastSyncedAt(Instant lastSyncedAt) { this.lastSyncedAt = lastSyncedAt; }
+    public @Nullable Instant getLastCheckedAt() { return lastCheckedAt; }
+    public void setLastCheckedAt(Instant lastCheckedAt) { this.lastCheckedAt = lastCheckedAt; }
 }
