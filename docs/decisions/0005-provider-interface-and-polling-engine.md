@@ -1,6 +1,6 @@
 # 0005. Provider interface and polling engine
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-01
 - **Ticket:** 3 — Pluggable Polling Integration Engine
 

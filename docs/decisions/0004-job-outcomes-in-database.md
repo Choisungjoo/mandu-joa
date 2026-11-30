@@ -1,6 +1,6 @@
 # 0004. Record scheduled-job outcomes in the database
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-01
 - **Ticket:** — (fix for CLAUDE.md rule 5; [inspection](../inspection.md) risk 1)
 
