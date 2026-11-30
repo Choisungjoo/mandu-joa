@@ -17,7 +17,18 @@ class ProfilePropertiesTest {
         assertThat(shared.getProperty("spring.profiles.default")).isEqualTo("dev")
         assertThat(shared.stringPropertyNames()).doesNotContain(
             "spring.datasource.password", "app.status.enabled", "app.retention.enabled",
+            "app.provider.mode", "app.mock.seed",
         )
+    }
+
+    @Test
+    fun `only dev uses the mock provider and seeds demo data (ADR 0005)`() {
+        assertThat(load("application-dev.properties").getProperty("app.provider.mode")).isEqualTo("mock")
+        assertThat(load("application-dev.properties").getProperty("app.mock.seed")).isEqualTo("true")
+        for (name in listOf("application-staging.properties", "application-prod.properties")) {
+            assertThat(load(name).getProperty("app.provider.mode")).`as`(name).isEqualTo("live")
+            assertThat(load(name).getProperty("app.mock.seed")).`as`(name).isEqualTo("false")
+        }
     }
 
     @Test
