@@ -2,12 +2,13 @@
 
 One dashboard for the reviews and interactions a business gets on social and listing platforms.
 
-The platform connects to external providers and polls them for new and updated reviews. It stores everything in PostgreSQL without duplicates, and lets authorized staff draft and publish replies from one place. **Google Business Profile** is the first provider. Facebook, Instagram and other providers can be added later as plugins, without rewriting the core.
+The platform connects to external providers and polls them for new and updated reviews. It stores everything in PostgreSQL without duplicates, and lets authorized staff draft and publish replies from one place. **Google Business Profile** is the first real provider. Facebook, Instagram and other providers plug in through one shared interface, without rewriting the core.
 
 ![Java](https://img.shields.io/badge/Java-17-orange)
+![Kotlin](https://img.shields.io/badge/Kotlin-1.9-7F52FF)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5-6DB33F)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-336791)
-![Flyway](https://img.shields.io/badge/Flyway-migrations-CC0200)
+![Flyway](https://img.shields.io/badge/Flyway-V1–V7-CC0200)
 ![React](https://img.shields.io/badge/React-TypeScript-61DAFB)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED)
 
@@ -18,49 +19,212 @@ The platform connects to external providers and polls them for new and updated r
 A business with several locations gets reviews on several platforms, and each platform has its own inbox. Unanswered reviews get missed, replies are inconsistent, and nobody can see who replied to what. This project pulls everything into one inbox:
 
 - **One inbox:** reviews from every connected provider and location, in one list.
-- **Safe replies:** no reply goes out until an authorized user explicitly confirms it, and every action is audited.
+- **Safe replies:** no reply goes out until an authorized person explicitly approves it, and every action is audited.
 - **Built to extend:** each provider implements one shared integration interface, so a new platform does not change the core.
 - **Compliant by default:** external content is purged on a schedule to follow each provider's data-retention rules.
 
-## Features
+## Where the project stands
+
+### Tickets
+
+| Ticket | Scope | Status | Tag |
+|---|---|---|---|
+| 1 | Review and extend the existing architecture: inspection, Kotlin, layers, profiles, documentation | ✅ Done | `ticket-1-done` |
+| 3 | Pluggable polling integration engine: provider interface, mock provider, polling, manual sync | ✅ Done | `ticket-3-done` |
+
+Every accepted decision is an ADR in [`docs/decisions`](docs/decisions), and the merge commit that implements it carries an `adr-<nnnn>` tag.
+
+### Features
 
 | Area | What it does | Status |
 |---|---|---|
-| Persistence | PostgreSQL schema managed by versioned Flyway migrations | ✅ Done |
+| Persistence | PostgreSQL schema managed by versioned Flyway migrations (V1–V7) | ✅ Done |
 | Deduplication | Unique keys on provider IDs plus `INSERT … ON CONFLICT` upserts | ✅ Done |
-| Retention | Daily purge of expired provider content and old operational data | ✅ Done |
-| Audit trail | Append-only `audit_events` table; a trigger blocks updates | ✅ Done |
-| Status screen | React dashboard for DB health, migrations, table sizes, retention and sync errors | ✅ Done |
-| Provider interface | Pluggable contract for auth, discovery, fetching, publishing and health | 🚧 Planned |
-| Polling engine | Scheduled sync (15 min default), pagination, incremental cursors, backoff, no overlapping runs | 🚧 Planned |
-| Mock provider | Generates and updates fake reviews for demos and tests | 🚧 Planned |
-| Google Business Profile | OAuth 2.0, account/location discovery, review sync, owner replies | 🚧 Planned |
-| Review dashboard | Overview, filterable inbox, draft editor, publish confirmation, integration settings | 🚧 Planned |
-| Security | Spring Security login for the dashboard and admin APIs | 🚧 Planned |
+| Retention | Daily purge of expired provider content and old operational data; every run recorded | ✅ Done |
+| Audit trail | Append-only `audit_events`; user actions and job outcomes | ✅ Done |
+| Status screen | DB health, migrations, tables, retention, sync, connections, recent activity | ✅ Done |
+| Layers and profiles | Layer-first packages checked by ArchUnit; `dev` / `staging` / `prod` with startup safety checks | ✅ Done |
+| Provider interface | Capability-based contract: connection check, discovery, reviews, interactions, replies | ✅ Done |
+| Mock provider | Generates and updates fake reviews; simulates rate limits, auth expiry and outages | ✅ Done |
+| Polling engine | 15-minute default, pagination, initial + incremental sync, backoff, no overlapping runs | ✅ Done |
+| Manual sync | "Sync now" and "Test connection" on the status screen, audited | ✅ Done |
+| Google Business Profile | OAuth 2.0, real discovery, review sync, owner replies | 🚧 Planned |
+| Review dashboard | Inbox, filters, draft editor, approval before publishing | 🚧 Planned |
+| Security | Login for the dashboard and APIs (today manual actions are recorded as `anonymous`) | 🚧 Planned |
 | Staging | HTTPS deployment behind NGINX on a dedicated subdomain | 🚧 Planned |
 
 ## Architecture
 
-![Architecture: Browser → NGINX → Spring Boot app → PostgreSQL inside a Docker Compose network, with provider integrations calling Google Business Profile over HTTPS/OAuth 2.0](docs/architecture.svg)
+![Architecture: Browser → NGINX → Spring Boot app → PostgreSQL inside a Docker Compose network, with provider integrations calling external platforms](docs/architecture.svg)
 
-Only NGINX is published to the host. The Spring Boot app and PostgreSQL stay on the private Compose network. Provider integrations call external APIs over HTTPS with OAuth 2.0.
+The whole system is three containers on one private Docker network. Only NGINX is published to the host. The app and the database cannot be reached from outside.
 
-### Data model
+### 1. A request, step by step
+
+What happens when the status screen asks for data:
+
+```
+Browser                 GET http://mandujoa.local/api/status/database
+  │  hosts file: mandujoa.local → 127.0.0.1
+  ▼
+NGINX :80               the only open port; forwards to app:8080 and adds X-Real-IP / X-Forwarded-*
+  ▼
+Tomcat → DispatcherServlet     picks the controller for the URL
+  ▼
+api/        DatabaseStatusController   HTTP only: status code, no-cache header
+  ▼
+application/ DatabaseStatusService     collects each section separately, so one failing query
+  │                                     degrades one card instead of the whole page
+  ▼
+persistence/ (JdbcTemplate / JPA) → HikariCP pool → JDBC
+  ▼
+PostgreSQL 17           data lives in the volume mandujoa_postgres-data and survives restarts
+```
+
+The answer travels back the same way and Jackson turns it into JSON for the React screen.
+
+### 2. Work that runs without a request
+
+Two scheduled jobs run inside the app. Neither goes through NGINX, and nobody waits for them.
+
+| Job | When | What it does | Where the outcome goes |
+|---|---|---|---|
+| `PollingScheduler` | every 30 s it looks for due work | syncs each due connection from its provider | `sync_runs`, `sync_errors` |
+| `RetentionScheduler` | daily at 03:30 | clears expired provider content, deletes old logs | `audit_events` (`retention.completed` / `failed` / `skipped`) |
+
+The job classes only trigger. The real work, and the decision what to record, sits in the `application` layer.
+
+### 3. One sync run, on the whiteboard
+
+```
+1 CLAIM     lock the connected account row (FOR UPDATE)
+            take the lease only if no configuration of this account is running
+            → two servers can never sync the same connection at the same time
+2 CHECK     provider.checkConnection()  → ACTIVE? otherwise stop, store the status
+3 FETCH     page 1 ──▶ upsert ──▶ commit + save page token + renew lease
+            page 2 ──▶ upsert ──▶ commit + …                (a crash resumes here)
+            first run: everything; later runs: only "updated since last watermark − 5 min"
+4 FINISH    success → watermark forward, failures = 0, next run = now + 15 min
+            failure → sync_errors row, next run = now + min(15 min × 2ⁿ, 6 h) + jitter
+                      AUTH_EXPIRED → account REAUTH_REQUIRED (paused until reconnected)
+                      RATE_LIMITED → wait for the provider's retry-after
+```
+
+Duplicates are impossible by construction: every record is written with `INSERT … ON CONFLICT` on the provider's own ID, so fetching the same review a hundred times leaves one row.
+
+### 4. Layers
+
+```
+api ──────▶ application ──────▶ persistence ──▶ PostgreSQL
+job ──────▶ application ──────▶ provider    ──▶ Google, Mock, …
+config      usable from any layer
+```
+
+| Layer | Holds | Rule |
+|---|---|---|
+| `api` | HTTP controllers | calls `application` only |
+| `application` | use cases, transactions, the sync engine | the only layer that uses `persistence` and `provider` |
+| `persistence` | entities, repositories, SQL | knows nothing above it |
+| `provider` | external platforms | returns plain data; never touches the database |
+| `job` | `@Scheduled` triggers | calls `application` only |
+| `config` | settings, startup checks | — |
+
+`ArchitectureTest` (ArchUnit) fails the build if an import breaks these rules. Providers returning plain data is what keeps deduplication, retention and auditing in one place, no matter how many providers are added.
+
+### 5. Profiles
+
+| | `dev` (your PC) | `staging` (rehearsal server) | `prod` (customers) |
+|---|---|---|---|
+| Database password | `noa` | environment variable, required | environment variable, required |
+| Status screen and manual sync | on | off, can be switched on | off; switching on is refused |
+| Retention job | off | on | on |
+| Provider | mock | live | live (mock refused) |
+| Demo data | seeded | none | none |
+| Logs | DEBUG | INFO | INFO |
+
+`ProfileSafetyCheck` runs before anything connects to the database. Staging and production refuse to start with the dev password, without a database URL or user, or (in prod) with the status screen or the mock enabled.
+
+### 6. Data model
 
 | Migration | Tables | Purpose |
 |---|---|---|
 | V1 | `organizations`, `app_users`, `organization_memberships` | Tenants and the people who use the dashboard |
-| V2 | `integration_providers`, `connected_accounts`, `business_locations` | Connected platforms, accounts and locations or pages |
+| V2 | `integration_providers`, `connected_accounts`, `business_locations` | Platforms, connected accounts, locations or pages |
 | V3 | `reviews`, `interactions`, `response_drafts`, `response_publications` | Synced content and our replies |
-| V4 | `polling_configurations`, `sync_cursors`, `sync_runs`, `sync_errors` | Poll schedules, incremental cursors and sync history |
-| V5 | `audit_events` | Append-only record of user actions |
+| V4 | `polling_configurations`, `sync_cursors`, `sync_runs`, `sync_errors` | Schedules, leases, cursors and sync history |
+| V5 | `audit_events` | Append-only record of who did what, and when |
+| V6 | `MOCK` provider row, `connected_accounts.last_checked_at` | Mock provider and connection checks |
+| V7 | `interactions.external_review_id` | Links a reply to its review even if the reply arrives first |
 
-Each record keeps the provider's own identifiers next to the normalized internal fields, so one organization can manage many accounts and locations on many providers.
+Each record keeps the provider's own identifiers next to the normalized fields, so one organization can manage many accounts and locations on many providers.
 
-### Project layout
+### 7. Rules every change follows
 
-![Project layout: Spring Boot backend packages, Flyway migrations, React frontend, and Docker/NGINX infrastructure files](docs/project-layout.svg)
+- **Visible result:** a feature is done when its result can be seen on a screen.
+- **Audit:** user actions go to `audit_events`, which can be appended to but never edited.
+- **No silent failures:** errors are stored in the database and shown on screen, not only logged.
+- **Human approval:** an AI-drafted reply is published only after a person approves it.
+- **No secrets in Git:** tokens and passwords come from environment variables or a secret store.
+- **Language:** new code is Kotlin; existing Java stays Java unless a `null` problem justifies moving a package (ADR 0001).
+
+## Project layout
+
+![Project layout: layer packages, database and configuration, tests, frontend, and infrastructure files](docs/project-layout.svg)
+
+```
+src/main/java   ┐  both compiled together; Kotlin and Java call each other
+src/main/kotlin ┘
+  com/example/helloworld/
+    api/          status/ (status screen), sync/ (Sync now, Test connection)
+    application/  retention/, status/, sync/ (SyncEngine, PollingService, ProviderRegistry, DevDataSeeder)
+    persistence/  audit/, integration/, organization/, review/ (ProviderRecordUpserter), sync/ (SyncStore)
+    provider/     interfaces, models, ProviderException, mock/ (MockProvider, MockRemote)
+    job/          RetentionScheduler, PollingScheduler
+    config/       RetentionProperties, PollingProperties, ProfileSafetyCheck
+src/main/resources/
+    db/migration/                 V1 – V7
+    application.properties        shared settings
+    application-{dev,staging,prod}.properties
+src/test/{java,kotlin}/           real PostgreSQL via Testcontainers, ArchUnit
+frontend/                         React + TypeScript status screen, built into the jar at /status/
+compose.yaml · Dockerfile · nginx/default.conf
+docs/decisions/                   ADR 0001 – 0005
+docs/architecture.md              how to add a provider, job, endpoint, table, setting, screen or test
+docs/inspection.md                the baseline review from Ticket 1
+```
 
 ## Getting started
 
-> 🚧 **Coming soon.** Setup and run instructions will be added once the first milestone is complete.
+You need Docker Desktop. Java, Maven, Node and PostgreSQL are not required on your machine; they run inside the containers.
+
+1. Add the local host name (once, as administrator):
+
+   ```
+   127.0.0.1  mandujoa.local
+   ```
+
+   in `C:\Windows\System32\drivers\etc\hosts` (or `/etc/hosts`).
+
+2. Start everything:
+
+   ```bash
+   docker compose up -d --build
+   ```
+
+   Flyway creates the schema, the `dev` profile seeds a demo organization with a mock account, and the polling engine starts syncing on its own.
+
+3. Open **http://mandujoa.local/status/**. The Connections card shows the mock account, its locations and their sync runs. Press **Sync now** or **Test connection** and watch the result appear in Recent activity.
+
+Running the tests needs Docker too, because they use a real PostgreSQL:
+
+```bash
+./mvnw test          # Windows: .\mvnw.cmd test
+```
+
+Locally the app runs only through Docker Compose; the database port is not published to the host. A staging or production server sets `SPRING_PROFILES_ACTIVE`, `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME` and `DB_PASSWORD`.
+
+## Documentation
+
+- [Architecture and extension points](docs/architecture.md)
+- [Decisions (ADRs)](docs/decisions)
+- [Baseline inspection](docs/inspection.md)
