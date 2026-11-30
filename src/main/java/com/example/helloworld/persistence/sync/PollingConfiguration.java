@@ -87,27 +87,9 @@ public class PollingConfiguration extends BaseEntity {
         return c;
     }
 
-    public void recordSuccess(Instant at) {
-        lastRunAt = at;
-        lastSuccessAt = at;
-        consecutiveFailures = 0;
-        nextRunAt = at.plusSeconds(intervalSeconds);
-        releaseLease();
-    }
-
-    /** Backs off exponentially (capped at 64x the interval) after consecutive failures. */
-    public void recordFailure(Instant at) {
-        lastRunAt = at;
-        consecutiveFailures++;
-        long factor = 1L << Math.min(consecutiveFailures, 6);
-        nextRunAt = at.plusSeconds(intervalSeconds * factor);
-        releaseLease();
-    }
-
-    public void releaseLease() {
-        leaseOwner = null;
-        leaseExpiresAt = null;
-    }
+    // Run outcomes, backoff and the lease are written by the polling engine as SQL guarded by
+    // lease_owner (ADR 0005), never through this entity: it carries @Version and is not held
+    // across a run, and keeping one backoff formula avoids two sources of truth.
 
     public Organization getOrganization() { return organization; }
     public ConnectedAccount getConnectedAccount() { return connectedAccount; }

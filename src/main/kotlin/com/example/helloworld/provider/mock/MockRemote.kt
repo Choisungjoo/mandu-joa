@@ -56,7 +56,7 @@ class MockRemote(
         var authExpired = false
     }
 
-    private class Failure(val category: ProviderException.Category, val retryAfter: Duration?)
+    private class Failure(val category: ProviderException.Category, val retryAfter: Duration?, var skipCalls: Int)
 
     private val accounts = mutableMapOf<String, Account>()
     private val failures = ArrayDeque<Failure>()
@@ -163,10 +163,14 @@ class MockRemote(
         }
     }
 
-    /** The next [times] API calls fail with [category]. `AUTH_EXPIRED` also fails connection checks until [restoreAuth]. */
+    /**
+     * After [afterCalls] successful API calls, the next [times] calls fail with [category] (for
+     * example `afterCalls = 1` fails the second page of a listing). `AUTH_EXPIRED` also fails
+     * connection checks until [restoreAuth].
+     */
     @Synchronized
-    fun failNext(category: ProviderException.Category, times: Int = 1, retryAfter: Duration? = null) {
-        repeat(times) { failures += Failure(category, retryAfter) }
+    fun failNext(category: ProviderException.Category, times: Int = 1, retryAfter: Duration? = null, afterCalls: Int = 0) {
+        repeat(times) { i -> failures += Failure(category, retryAfter, if (i == 0) afterCalls else 0) }
     }
 
     @Synchronized
@@ -192,6 +196,7 @@ class MockRemote(
     private fun callAs(accountId: String): Account {
         val account = account(accountId)
         if (account.authExpired) throw authExpired()
+        failures.peek()?.let { if (it.skipCalls > 0) { it.skipCalls--; return account } }
         failures.poll()?.let { failure ->
             throw when (failure.category) {
                 ProviderException.Category.AUTH_EXPIRED -> { account.authExpired = true; authExpired() }

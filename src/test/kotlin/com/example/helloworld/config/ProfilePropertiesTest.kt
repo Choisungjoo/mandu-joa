@@ -22,6 +22,20 @@ class ProfilePropertiesTest {
     }
 
     @Test
+    fun `every profile sets the polling switch explicitly and shares the engine defaults`() {
+        for (name in listOf("application-dev.properties", "application-staging.properties", "application-prod.properties")) {
+            assertThat(load(name).getProperty("app.polling.enabled")).`as`(name).isEqualTo("true")
+        }
+        val shared = load("application.properties")
+        assertThat(shared.getProperty("app.polling.default-interval")).isEqualTo("15m")
+        val names: Set<String> = shared.stringPropertyNames()
+        assertThat(names).contains(
+            "app.polling.tick-seconds", "app.polling.lease-seconds", "app.polling.overlap-seconds", "app.polling.max-backoff",
+        )
+        assertThat(names).doesNotContain("app.polling.enabled")
+    }
+
+    @Test
     fun `only dev uses the mock provider and seeds demo data (ADR 0005)`() {
         assertThat(load("application-dev.properties").getProperty("app.provider.mode")).isEqualTo("mock")
         assertThat(load("application-dev.properties").getProperty("app.mock.seed")).isEqualTo("true")

@@ -1,0 +1,255 @@
+package com.example.helloworld.application.sync
+
+import com.example.helloworld.config.PollingProperties
+import com.example.helloworld.persistence.review.ProviderRecordUpserter
+import com.example.helloworld.persistence.review.ProviderRecordUpserter.InteractionData
+import com.example.helloworld.persistence.review.ProviderRecordUpserter.LocationData
+import com.example.helloworld.persistence.review.ProviderRecordUpserter.ReviewData
+import com.example.helloworld.persistence.review.Review
+import com.example.helloworld.persistence.sync.SyncStore
+import com.example.helloworld.persistence.sync.SyncStore.Context
+import com.example.helloworld.persistence.sync.SyncStore.Counts
+import com.example.helloworld.provider.AccountContext
+import com.example.helloworld.provider.ConnectionStatus
+import com.example.helloworld.provider.CredentialStore
+import com.example.helloworld.provider.InteractionSource
+import com.example.helloworld.provider.LocationContext
+import com.example.helloworld.provider.LocationSource
+import com.example.helloworld.provider.ProviderException
+import com.example.helloworld.provider.ProviderException.Category
+import com.example.helloworld.provider.ProviderIntegration
+import com.example.helloworld.provider.ProviderInteraction
+import com.example.helloworld.provider.ProviderLocation
+import com.example.helloworld.provider.ProviderReview
+import com.example.helloworld.provider.ReviewSource
+import org.slf4j.LoggerFactory
+import org.springframework.stereotype.Service
+import org.springframework.transaction.support.TransactionTemplate
+import java.net.InetAddress
+import java.time.Instant
+import java.util.UUID
+
+/** What started a run; stored in `sync_runs.trigger_type`. */
+enum class SyncTrigger { SCHEDULED, MANUAL, WEBHOOK }
+
+/** Outcome of [SyncEngine.sync]. [runId] is null when no run was started. */
+data class SyncResult(val status: Status, val runId: UUID? = null, val counts: Counts = Counts(), val error: String? = null) {
+    enum class Status { SUCCEEDED, PARTIAL, FAILED, ALREADY_RUNNING, NOT_FOUND }
+}
+
+/**
+ * Runs one configuration (ADR 0005, section 2). Entry point for scheduled, manual and future
+ * webhook syncs: claim the lease, check the connection, fetch page by page (commit per page,
+ * renewing the lease), then record success or failure with backoff. Every failure is written to
+ * `sync_errors` and the run continues to be visible in `sync_runs`; nothing is only logged.
+ */
+@Service
+class SyncEngine(
+    private val store: SyncStore,
+    private val registry: ProviderRegistry,
+    private val upserter: ProviderRecordUpserter,
+    private val credentials: CredentialStore,
+    private val props: PollingProperties,
+    private val tx: TransactionTemplate,
+) {
+    private val log = LoggerFactory.getLogger(javaClass)
+    private val backoff = Backoff(props.maxBackoff)
+    private val instance = runCatching { InetAddress.getLocalHost().hostName }.getOrDefault("app").take(40)
+
+    /** Thrown inside a page transaction when another run has taken the lease over. */
+    private class LeaseLost : RuntimeException("The lease was taken over by another run")
+
+    /** Mutable progress of one run, so the failure path knows how far it got. */
+    private class Progress {
+        var runId: UUID? = null
+        var counts = Counts()
+        var pagesStored = 0
+        var pageToken: String? = null
+        var highWatermark: Instant? = null
+
+        fun seen(at: Instant?) {
+            if (at != null && (highWatermark == null || at.isAfter(highWatermark))) highWatermark = at
+        }
+    }
+
+    fun sync(configurationId: UUID, trigger: SyncTrigger): SyncResult {
+        val context = store.context(configurationId) ?: return SyncResult(SyncResult.Status.NOT_FOUND)
+        val owner = "$instance:${UUID.randomUUID()}"
+        val claimed = tx.execute {
+            store.claim(configurationId, owner, props.leaseSeconds, requireDue = trigger == SyncTrigger.SCHEDULED)
+        } == true
+        if (!claimed) return SyncResult(SyncResult.Status.ALREADY_RUNNING)
+
+        val progress = Progress()
+        return try {
+            run(context, trigger, owner, progress)
+        } catch (e: Exception) {
+            fail(context, owner, progress, e)
+        }
+    }
+
+    private fun run(context: Context, trigger: SyncTrigger, owner: String, progress: Progress): SyncResult {
+        val cursor = tx.execute { store.cursor(context.configurationId) }!!
+        progress.pageToken = cursor.pageToken
+        progress.runId = tx.execute { store.startRun(context, trigger.name, cursor.pageToken) }
+
+        val provider = registry.find(context.providerCode)
+            ?: throw ProviderException(Category.PERMANENT, "No provider is active for ${context.providerCode} (check app.provider.mode)")
+        val account = AccountContext(
+            context.accountId, context.providerCode, context.externalAccountId, credentials.resolve(context.credentialRef),
+        )
+        checkConnection(provider, account, context)
+
+        // Locations are always listed in full; reviews and interactions use the watermark minus an overlap.
+        val updatedSince = if (context.resourceType == LOCATIONS) null
+        else cursor.highWatermark?.minusSeconds(props.overlapSeconds)
+
+        do {
+            val page = when (context.resourceType) {
+                LOCATIONS -> (provider as LocationSource).listLocations(account, progress.pageToken)
+                REVIEWS -> capability<ReviewSource>(provider, context)
+                    .listReviews(location(account, context), progress.pageToken, updatedSince)
+                INTERACTIONS -> capability<InteractionSource>(provider, context)
+                    .listInteractions(location(account, context), progress.pageToken, updatedSince)
+                else -> throw ProviderException(Category.PERMANENT, "Unknown resource type ${context.resourceType}")
+            }
+            tx.executeWithoutResult {
+                if (!store.renew(context.configurationId, owner, props.leaseSeconds)) throw LeaseLost()
+                val stored = page.items.fold(Counts()) { counts, item -> counts + store(provider, context, item, progress) }
+                store.savePageToken(context.configurationId, page.nextPageToken)
+                progress.counts += stored
+            }
+            progress.pagesStored++
+            progress.pageToken = page.nextPageToken
+        } while (page.nextPageToken != null)
+
+        tx.executeWithoutResult {
+            store.finishRun(progress.runId!!, SyncResult.Status.SUCCEEDED.name, progress.counts, null)
+            store.completeSuccess(context.configurationId, context.accountId, owner, progress.highWatermark)
+        }
+        log.debug("Sync {} {} succeeded: {}", context.resourceType, context.configurationId, progress.counts)
+        return SyncResult(SyncResult.Status.SUCCEEDED, progress.runId, progress.counts)
+    }
+
+    /** Checks the connection first and stores the result; anything but ACTIVE stops the run. */
+    private fun checkConnection(provider: ProviderIntegration, account: AccountContext, context: Context) {
+        val status = provider.checkConnection(account)
+        tx.executeWithoutResult { store.updateAccountStatus(context.accountId, status.state.name) }
+        when (status.state) {
+            ConnectionStatus.State.ACTIVE -> Unit
+            ConnectionStatus.State.REAUTH_REQUIRED ->
+                throw ProviderException(Category.AUTH_EXPIRED, status.message ?: "The connection needs to be re-authorised")
+            ConnectionStatus.State.ERROR ->
+                throw ProviderException(Category.TRANSIENT, status.message ?: "The connection check failed")
+        }
+    }
+
+    private fun store(provider: ProviderIntegration, context: Context, item: Any, progress: Progress): Counts {
+        val result = when (item) {
+            is ProviderLocation -> {
+                val result = upserter.upsertLocation(
+                    LocationData(
+                        context.organizationId, context.accountId, context.providerCode, item.type.name,
+                        item.externalLocationId, item.externalResourceName, item.externalPlaceId,
+                        item.name, item.address, item.phone, item.websiteUrl, item.rawPayloadJson,
+                    ),
+                )
+                // Discovery: each location gets its own configurations, created once.
+                val interval = props.defaultInterval.seconds
+                if (provider is ReviewSource) {
+                    store.ensureLocationConfiguration(context.organizationId, context.accountId, result.id(), REVIEWS, interval)
+                }
+                if (provider is InteractionSource) {
+                    store.ensureLocationConfiguration(context.organizationId, context.accountId, result.id(), INTERACTIONS, interval)
+                }
+                result
+            }
+            is ProviderReview -> {
+                progress.seen(item.updatedAt ?: item.createdAt)
+                upserter.upsertReview(
+                    ReviewData(
+                        context.organizationId, context.locationId, context.providerCode,
+                        item.externalReviewId, item.externalResourceName,
+                        item.reviewerDisplayName, item.reviewerProfilePhotoUrl, item.reviewerAnonymous,
+                        item.starRating?.toShort(), item.comment, item.languageCode,
+                        item.createdAt, item.updatedAt,
+                        if (item.answered) Review.ReplyStatus.ANSWERED else Review.ReplyStatus.UNANSWERED,
+                        item.rawPayloadJson,
+                    ),
+                )
+            }
+            is ProviderInteraction -> {
+                progress.seen(item.updatedAt ?: item.occurredAt)
+                upserter.upsertInteraction(
+                    InteractionData(
+                        context.organizationId, context.locationId, context.providerCode,
+                        item.externalInteractionId, item.type.name, item.externalReviewId,
+                        item.authorType.name, item.authorDisplayName, item.body, item.occurredAt, item.rawPayloadJson,
+                    ),
+                )
+            }
+            else -> throw IllegalArgumentException("Unexpected provider record ${item::class.simpleName}")
+        }
+        return if (result.inserted()) Counts(fetched = 1, created = 1) else Counts(fetched = 1, updated = 1)
+    }
+
+    /**
+     * Records a failure: one `sync_errors` row, the run as FAILED or PARTIAL, the category's
+     * reaction, then backoff. Pages already stored stay; the saved page token resumes the next run.
+     */
+    private fun fail(context: Context, owner: String, progress: Progress, e: Exception): SyncResult {
+        val providerError = e as? ProviderException
+        val category = providerError?.category
+        val status = if (progress.pagesStored > 0 || e is LeaseLost) SyncResult.Status.PARTIAL else SyncResult.Status.FAILED
+        val message = e.message ?: e::class.simpleName ?: "error"
+        val errorCode = when {
+            e is LeaseLost -> "LEASE_LOST"
+            providerError != null -> providerError.errorCode
+            else -> "INTERNAL"
+        }
+        if (providerError == null && e !is LeaseLost) log.error("Sync {} failed unexpectedly", context.configurationId, e)
+        else log.warn("Sync {} {} failed: {} {}", context.resourceType, context.configurationId, errorCode, message)
+
+        try {
+            tx.executeWithoutResult {
+                store.recordError(
+                    context, progress.runId, errorCode, providerError?.httpStatus, message,
+                    retryable = category?.retryable ?: (e !is LeaseLost),
+                )
+                progress.runId?.let { store.finishRun(it, status.name, progress.counts, progress.pageToken) }
+                when (category) {
+                    Category.AUTH_EXPIRED -> store.updateAccountStatus(context.accountId, ConnectionStatus.State.REAUTH_REQUIRED.name)
+                    Category.NOT_FOUND -> context.locationId?.let(store::markLocationRemoved)
+                    else -> Unit
+                }
+                // A lost lease belongs to the other run now: leave the configuration to it.
+                if (e !is LeaseLost) {
+                    val failures = context.consecutiveFailures + 1
+                    val retryAfter = providerError?.retryAfter
+                    val delay = if (category == Category.RATE_LIMITED && retryAfter != null) retryAfter
+                    else backoff.delay(java.time.Duration.ofSeconds(context.intervalSeconds.toLong()), failures)
+                    store.completeFailure(context.configurationId, owner, failures, delay.toMillis() / 1000.0)
+                }
+            }
+        } catch (recording: Exception) {
+            log.error("Could not record the failure of sync {}", context.configurationId, recording)
+            runCatching { tx.executeWithoutResult { store.release(context.configurationId, owner) } }
+        }
+        return SyncResult(status, progress.runId, progress.counts, message)
+    }
+
+    private inline fun <reified T> capability(provider: ProviderIntegration, context: Context): T =
+        provider as? T ?: throw ProviderException(
+            Category.PERMANENT, "Provider ${provider.code} does not support ${context.resourceType}",
+        )
+
+    private fun location(account: AccountContext, context: Context) = LocationContext(
+        account, context.locationId!!, context.externalLocationId!!, context.externalResourceName,
+    )
+
+    private companion object {
+        const val LOCATIONS = "LOCATIONS"
+        const val REVIEWS = "REVIEWS"
+        const val INTERACTIONS = "INTERACTIONS"
+    }
+}
