@@ -185,6 +185,34 @@ class SyncEngineTest(
     }
 
     @Test
+    fun `an interaction stored before its review is linked when the review arrives`() {
+        val f = Fixture()
+        f.discover()
+        fun unlinked() = jdbc.queryForObject(
+            """
+            SELECT count(*) FROM interactions i JOIN business_locations l ON l.id = i.location_id
+            WHERE l.connected_account_id = ? AND i.review_id IS NULL
+            """.trimIndent(),
+            Int::class.java, f.accountId,
+        )!!
+
+        // Interactions first: their reviews are not stored yet, so they wait with the provider's review ID.
+        val interactions = engine.sync(f.configFor("INTERACTIONS"), SyncTrigger.MANUAL)
+        assertThat(interactions.counts.created).isPositive()
+        assertThat(unlinked()).isEqualTo(interactions.counts.created)
+        assertThat(
+            jdbc.queryForObject(
+                "SELECT count(*) FROM interactions i JOIN business_locations l ON l.id = i.location_id WHERE l.connected_account_id = ? AND i.external_review_id IS NULL",
+                Int::class.java, f.accountId,
+            ),
+        ).isZero()
+
+        // The review sync links them, without refetching the interactions.
+        engine.sync(f.configFor("REVIEWS"), SyncTrigger.MANUAL)
+        assertThat(unlinked()).isZero()
+    }
+
+    @Test
     fun `a polling tick syncs reviews before their interactions, so replies are linked`() {
         val f = Fixture()
         jdbc.update("UPDATE polling_configurations SET next_run_at = now() - interval '1 minute' WHERE id = ?", f.locationsConfig)

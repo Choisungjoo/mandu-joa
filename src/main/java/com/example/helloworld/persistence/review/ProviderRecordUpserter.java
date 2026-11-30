@@ -96,7 +96,8 @@ public class ProviderRecordUpserter {
 
     /**
      * An interaction (reply, comment, question...). {@code externalReviewId} links it to its review
-     * when that review is already stored; otherwise the link is filled in by a later sync.
+     * when that review is already stored; otherwise {@link #upsertReview} links it when the review
+     * arrives (ADR 0005 amendment, V7).
      */
     public record InteractionData(
             UUID organizationId, UUID locationId, String providerCode,
@@ -106,17 +107,18 @@ public class ProviderRecordUpserter {
 
     private static final String UPSERT_INTERACTION = """
             INSERT INTO interactions (
-                organization_id, location_id, review_id, provider_code, external_interaction_id,
+                organization_id, location_id, review_id, external_review_id, provider_code, external_interaction_id,
                 interaction_type, author_type, author_display_name, body, occurred_at,
                 raw_payload, provider_data_fetched_at)
             VALUES (
                 :organizationId, :locationId,
                 (SELECT r.id FROM reviews r WHERE r.location_id = :locationId AND r.external_review_id = :externalReviewId),
-                :providerCode, :externalInteractionId,
+                :externalReviewId, :providerCode, :externalInteractionId,
                 :interactionType, :authorType, :authorDisplayName, :body, :occurredAt,
                 CAST(:rawPayload AS jsonb), now())
             ON CONFLICT ON CONSTRAINT uq_interactions_external DO UPDATE SET
                 review_id                = COALESCE(EXCLUDED.review_id, interactions.review_id),
+                external_review_id       = EXCLUDED.external_review_id,
                 author_type              = EXCLUDED.author_type,
                 author_display_name      = EXCLUDED.author_display_name,
                 body                     = EXCLUDED.body,
@@ -172,8 +174,19 @@ public class ProviderRecordUpserter {
                 .addValue("reviewUpdatedAt", ts(d.reviewUpdatedAt()))
                 .addValue("replyStatus", (d.replyStatus() == null ? Review.ReplyStatus.UNANSWERED : d.replyStatus()).name())
                 .addValue("rawPayload", d.rawPayloadJson());
-        return run(UPSERT_REVIEW, params);
+        UpsertResult result = run(UPSERT_REVIEW, params);
+        // Interactions that were stored before this review now get their link.
+        jdbc.update(LINK_WAITING_INTERACTIONS, new MapSqlParameterSource()
+                .addValue("reviewId", result.id())
+                .addValue("locationId", d.locationId())
+                .addValue("externalReviewId", d.externalReviewId()));
+        return result;
     }
+
+    private static final String LINK_WAITING_INTERACTIONS = """
+            UPDATE interactions SET review_id = :reviewId, updated_at = now(), version = version + 1
+            WHERE location_id = :locationId AND external_review_id = :externalReviewId AND review_id IS NULL
+            """;
 
     @Transactional
     public UpsertResult upsertInteraction(InteractionData d) {
