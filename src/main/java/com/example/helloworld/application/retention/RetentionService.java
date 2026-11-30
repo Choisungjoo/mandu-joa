@@ -1,11 +1,17 @@
 package com.example.helloworld.application.retention;
 
 import com.example.helloworld.config.RetentionProperties;
-import java.time.Instant;
+import com.example.helloworld.persistence.audit.AuditEvent;
+import com.example.helloworld.persistence.audit.AuditEventRepository;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -26,6 +32,9 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p><b>Operational data</b> (sync runs, sync errors, audit events) is deleted
  * after the ages set in {@link RetentionProperties}.
+ *
+ * <p>Every run records its outcome as a {@code SYSTEM} audit event (ADR 0004):
+ * {@code retention.completed}, {@code retention.failed} or {@code retention.skipped}.
  */
 @Service
 public class RetentionService {
@@ -33,11 +42,28 @@ public class RetentionService {
     private static final Logger log = LoggerFactory.getLogger(RetentionService.class);
 
     /** Arbitrary constant key for the Postgres advisory lock that serializes runs across instances. */
-    private static final long LOCK_KEY = 0x52455445_4E54494FL;
+    public static final long LOCK_KEY = 0x52455445_4E54494FL;
+
+    /** Audit actions for the outcome of a run (ADR 0004). */
+    public static final String COMPLETED = "retention.completed";
+    public static final String FAILED = "retention.failed";
+    public static final String SKIPPED = "retention.skipped";
 
     public record Report(boolean ran, int locations, int reviews, int interactions,
                          int syncErrors, int syncRuns, int auditEvents) {
         static Report skipped() { return new Report(false, 0, 0, 0, 0, 0, 0); }
+
+        /** What the run purged or deleted, keyed for the audit event and the status screen. */
+        public Map<String, Integer> counts() {
+            Map<String, Integer> counts = new LinkedHashMap<>();
+            counts.put("reviews", reviews);
+            counts.put("interactions", interactions);
+            counts.put("locations", locations);
+            counts.put("syncErrors", syncErrors);
+            counts.put("syncRuns", syncRuns);
+            counts.put("auditEvents", auditEvents);
+            return counts;
+        }
     }
 
     // Content is purged when it is stale for its provider, or its account has been disconnected.
@@ -88,10 +114,15 @@ public class RetentionService {
 
     private final JdbcTemplate jdbc;
     private final RetentionProperties props;
+    private final AuditEventRepository auditEvents;
+    private final ObjectMapper json;
 
-    public RetentionService(JdbcTemplate jdbc, RetentionProperties props) {
+    public RetentionService(JdbcTemplate jdbc, RetentionProperties props,
+                            AuditEventRepository auditEvents, ObjectMapper json) {
         this.jdbc = jdbc;
         this.props = props;
+        this.auditEvents = auditEvents;
+        this.json = json;
     }
 
     @Transactional
@@ -99,6 +130,7 @@ public class RetentionService {
         Boolean locked = jdbc.queryForObject("SELECT pg_try_advisory_xact_lock(?)", Boolean.class, LOCK_KEY);
         if (!Boolean.TRUE.equals(locked)) {
             log.info("Retention run skipped: another instance holds the lock");
+            record(SKIPPED, Map.of("reason", "another instance holds the retention lock"));
             return Report.skipped();
         }
 
@@ -118,20 +150,30 @@ public class RetentionService {
 
         var report = new Report(true, locations, reviews, interactions, syncErrors, syncRuns, auditEvents);
         log.info("Retention run finished: {}", report);
-        lastRun = new LastRun(Instant.now(), report, null);
+        // Same transaction as the purge: the event exists only if the purge committed.
+        record(COMPLETED, report.counts());
         return report;
     }
 
-    /** Outcome of the most recent run on this instance since startup (shown on the status screen). */
-    public record LastRun(Instant at, Report report, String error) {}
-
-    private volatile LastRun lastRun;
-
-    public LastRun lastRun() {
-        return lastRun;
+    /**
+     * Records a failed run. Called from the scheduler after {@link #run()} has rolled back,
+     * so it needs its own transaction.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void recordFailure(Exception e) {
+        String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+        record(FAILED, Map.of("error", message));
     }
 
-    public void recordFailure(Exception e) {
-        lastRun = new LastRun(Instant.now(), null, e.getMessage());
+    private void record(String action, Map<String, ?> details) {
+        auditEvents.save(AuditEvent.bySystem(null, action, null, null, toJson(details)));
+    }
+
+    private String toJson(Map<String, ?> details) {
+        try {
+            return json.writeValueAsString(details);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Could not serialize retention details", e);
+        }
     }
 }

@@ -5,7 +5,10 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/** Runs {@link RetentionService} on {@code app.retention.cron} (default: daily at 03:30). */
+/**
+ * Runs {@link RetentionService} on {@code app.retention.cron} (default: daily at 03:30).
+ * A failure is recorded by the service in its own transaction (ADR 0004); this class only triggers.
+ */
 @Component
 @ConditionalOnProperty(prefix = "app.retention", name = "enabled", havingValue = "true", matchIfMissing = true)
 public class RetentionScheduler {
