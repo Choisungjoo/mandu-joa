@@ -185,6 +185,28 @@ class SyncEngineTest(
     }
 
     @Test
+    fun `a polling tick syncs reviews before their interactions, so replies are linked`() {
+        val f = Fixture()
+        jdbc.update("UPDATE polling_configurations SET next_run_at = now() - interval '1 minute' WHERE id = ?", f.locationsConfig)
+        polling.runDue() // discovers locations; their new configurations are due at once
+        jdbc.update(
+            "UPDATE polling_configurations SET next_run_at = now() - interval '1 minute' WHERE connected_account_id = ? AND location_id IS NOT NULL",
+            f.accountId,
+        )
+        polling.runDue()
+
+        val (total, unlinked) = jdbc.queryForObject(
+            """
+            SELECT count(*), count(*) FILTER (WHERE i.review_id IS NULL) FROM interactions i
+            JOIN business_locations l ON l.id = i.location_id WHERE l.connected_account_id = ?
+            """.trimIndent(),
+            { rs, _ -> rs.getInt(1) to rs.getInt(2) }, f.accountId,
+        )!!
+        assertThat(total).isPositive()
+        assertThat(unlinked).isZero()
+    }
+
+    @Test
     fun `a failure mid-way keeps the stored pages and the next run resumes from the saved page token`() {
         val f = Fixture()
         val reviews = f.discover()

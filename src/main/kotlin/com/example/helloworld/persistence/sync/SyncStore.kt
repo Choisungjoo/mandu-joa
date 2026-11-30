@@ -44,7 +44,11 @@ class SyncStore(private val jdbc: NamedParameterJdbcTemplate) {
         pairs.forEach { (k, v) -> addValue(k, if (v is Instant) java.sql.Timestamp.from(v) else v) }
     }
 
-    /** Enabled, due configurations of active accounts and active locations whose lease is free. */
+    /**
+     * Enabled, due configurations of active accounts and active locations whose lease is free.
+     * Within the same minute, locations run before reviews, and reviews before interactions, so an
+     * interaction finds the review it belongs to when both are new.
+     */
     fun dueConfigurationIds(limit: Int): List<UUID> = jdbc.queryForList(
         """
         SELECT c.id FROM polling_configurations c
@@ -54,7 +58,9 @@ class SyncStore(private val jdbc: NamedParameterJdbcTemplate) {
           AND a.status = 'ACTIVE'
           AND (c.location_id IS NULL OR l.status = 'ACTIVE')
           AND (c.lease_owner IS NULL OR c.lease_expires_at < now())
-        ORDER BY c.next_run_at
+        ORDER BY date_trunc('minute', c.next_run_at),
+                 CASE c.resource_type WHEN 'LOCATIONS' THEN 0 WHEN 'REVIEWS' THEN 1 ELSE 2 END,
+                 c.next_run_at
         LIMIT :limit
         """.trimIndent(),
         params("limit" to limit), UUID::class.java,
