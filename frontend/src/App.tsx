@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import type { Activity, DatabaseStatus, Health, Migrations, Retention, Sync, TableStat } from './types';
+import type { Activity, ConfigurationRow, Connections, DatabaseStatus, Health, Migrations, Retention, Sync, TableStat } from './types';
 import { formatBytes, formatDate, formatNumber, formatRelative } from './format';
 
 const API_URL = '/api/status/database';
+const CONNECTIONS_URL = '/api/sync/connections';
 const REFRESH_MS = 15_000;
 const AUTO_REFRESH_KEY = 'dbStatus.autoRefresh';
 
@@ -23,14 +24,20 @@ export function App() {
   const [state, setState] = useState<LoadState>({ kind: 'loading' });
   const [refreshing, setRefreshing] = useState(false);
   const [autoRefresh, setAutoRefresh] = useState(readAutoRefresh);
+  const [connections, setConnections] = useState<Connections | null>(null);
 
   const load = useCallback(async () => {
     setRefreshing(true);
     try {
-      const res = await fetch(API_URL, { headers: { Accept: 'application/json' }, cache: 'no-store' });
+      const [res, conn] = await Promise.all([
+        fetch(API_URL, { headers: { Accept: 'application/json' }, cache: 'no-store' }),
+        // The sync API is off where the status screen is off; then the card is simply not shown.
+        fetch(CONNECTIONS_URL, { headers: { Accept: 'application/json' }, cache: 'no-store' }).catch(() => null),
+      ]);
       // 503 still carries a status body describing the outage.
       if (!res.ok && res.status !== 503) throw new Error(`The app answered HTTP ${res.status}`);
       setState({ kind: 'ready', status: (await res.json()) as DatabaseStatus });
+      setConnections(conn && conn.ok ? ((await conn.json()) as Connections) : null);
     } catch (e) {
       setState({ kind: 'error', message: e instanceof Error ? e.message : String(e) });
     } finally {
@@ -96,6 +103,7 @@ export function App() {
           )}
 
           <div className="grid">
+            {connections && <ConnectionsCard connections={connections} onChange={load} />}
             <ConnectionCard status={status} />
             {status.migrations && <MigrationsCard migrations={status.migrations} />}
             <RetentionCard retention={status.retention} />
@@ -305,6 +313,139 @@ function SyncCard({ sync: s }: { sync: Sync }) {
       ) : (
         <p className="muted small">No sync errors recorded.</p>
       )}
+    </Card>
+  );
+}
+
+const RESOURCE_LABEL: Record<ConfigurationRow['resourceType'], string> = {
+  LOCATIONS: 'Locations',
+  REVIEWS: 'Reviews',
+  INTERACTIONS: 'Replies & comments',
+};
+
+const ACCOUNT_TONE: Record<string, 'ok' | 'warn' | 'bad'> = {
+  ACTIVE: 'ok', REAUTH_REQUIRED: 'bad', ERROR: 'bad', DISCONNECTED: 'warn',
+};
+
+function configState(c: ConfigurationRow): { label: string; tone: 'ok' | 'warn' | 'bad' | '' } {
+  if (c.running) return { label: 'Syncing…', tone: '' };
+  if (!c.enabled) return { label: 'Off', tone: 'warn' };
+  if (c.locationStatus && c.locationStatus !== 'ACTIVE') return { label: c.locationStatus.toLowerCase().replace(/_/g, ' '), tone: 'warn' };
+  if (c.consecutiveFailures > 0) return { label: `Failing (${c.consecutiveFailures})`, tone: 'bad' };
+  if (c.lastRunStatus === 'PARTIAL') return { label: 'Partial', tone: 'warn' };
+  if (!c.lastSuccessAt) return { label: 'Not synced yet', tone: '' };
+  return { label: 'OK', tone: 'ok' };
+}
+
+/** Sync now and Test connection (ADR 0005). Both are recorded in audit_events. */
+function ConnectionsCard({ connections, onChange }: { connections: Connections; onChange: () => Promise<void> }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  async function post(key: string, url: string, describe: (code: number, body: { status?: string; state?: string }) => string) {
+    setBusy(key);
+    setMessage(null);
+    try {
+      const res = await fetch(url, { method: 'POST', headers: { Accept: 'application/json' } });
+      const body = res.headers.get('content-type')?.includes('json') ? await res.json() : {};
+      setMessage(describe(res.status, body));
+    } catch (e) {
+      setMessage(`Request failed: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusy(null);
+      await onChange();
+    }
+  }
+
+  const syncNow = (c: ConfigurationRow) =>
+    post(c.id, `/api/sync/configurations/${c.id}`, (code, body) =>
+      code === 202 ? `${RESOURCE_LABEL[c.resourceType]} sync started.`
+        : code === 409 ? (body.status === 'DISCONNECTED' ? 'The account is disconnected.' : 'Already syncing this connection.')
+          : `Could not start the sync (HTTP ${code}).`);
+
+  const testConnection = (accountId: string) =>
+    post(accountId, `/api/sync/accounts/${accountId}/check`, (code, body) =>
+      code === 200 ? `Connection check: ${(body.state ?? 'unknown').toLowerCase().replace(/_/g, ' ')}.`
+        : code === 409 ? 'The account is disconnected.' : `Could not check the connection (HTTP ${code}).`);
+
+  return (
+    <Card title="Connections" wide>
+      {message && <p className="small" role="status">{message}</p>}
+      {connections.accounts.length === 0 ? (
+        <p className="muted small">No connected accounts yet.</p>
+      ) : (
+        connections.accounts.map(({ account: a, configurations }) => (
+          <div key={a.id} className="connection">
+            <div className="connection-head">
+              <div>
+                <strong>{a.displayName ?? a.externalAccountId}</strong>{' '}
+                <span className="muted small">{a.providerName} · {a.organizationName}</span>
+              </div>
+              <div className="connection-actions">
+                <span className={`pill pill-${ACCOUNT_TONE[a.status] ?? 'warn'}`}>{a.status.toLowerCase().replace(/_/g, ' ')}</span>
+                <span className="muted small" title={formatDate(a.lastCheckedAt)}>
+                  checked {a.lastCheckedAt ? formatRelative(a.lastCheckedAt) : 'never'}
+                </span>
+                <button type="button" disabled={busy !== null} onClick={() => void testConnection(a.id)}>
+                  {busy === a.id ? 'Checking…' : 'Test connection'}
+                </button>
+              </div>
+            </div>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>What</th><th>State</th><th>Last success</th><th>Next run</th><th>Every</th><th /></tr>
+                </thead>
+                <tbody>
+                  {configurations.map((c) => {
+                    const s = configState(c);
+                    return (
+                      <tr key={c.id}>
+                        <td>{RESOURCE_LABEL[c.resourceType]}{c.locationName ? <span className="muted"> · {c.locationName}</span> : null}</td>
+                        <td>
+                          <span className={`pill${s.tone ? ` pill-${s.tone}` : ''}`} title={c.lastError ?? undefined}>{s.label}</span>
+                        </td>
+                        <td title={formatDate(c.lastSuccessAt)}>{c.lastSuccessAt ? formatRelative(c.lastSuccessAt) : '—'}</td>
+                        <td title={formatDate(c.nextRunAt)}>{formatRelative(c.nextRunAt)}</td>
+                        <td>{Math.round(c.intervalSeconds / 60)} min</td>
+                        <td className="num">
+                          <button type="button" disabled={busy !== null || c.running || a.status === 'DISCONNECTED'} onClick={() => void syncNow(c)}>
+                            {busy === c.id ? 'Starting…' : 'Sync now'}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ))
+      )}
+      {connections.recentRuns.length > 0 && (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Recent runs</th><th>Trigger</th><th>Result</th><th className="num">Fetched</th><th className="num">New</th><th className="num">Updated</th></tr>
+            </thead>
+            <tbody>
+              {connections.recentRuns.map((r) => (
+                <tr key={r.id}>
+                  <td title={formatDate(r.startedAt)}>
+                    {formatRelative(r.startedAt)} <span className="muted">· {r.resourceType.toLowerCase()}{r.locationName ? ` · ${r.locationName}` : ''}</span>
+                  </td>
+                  <td>{r.trigger.toLowerCase()}</td>
+                  <td><span className={`pill pill-${stateTone(r.status === 'SUCCEEDED' ? 'success' : r.status === 'FAILED' ? 'failed' : 'other')}`}>{r.status.toLowerCase()}</span></td>
+                  <td className="num">{formatNumber(r.fetched)}</td>
+                  <td className="num">{formatNumber(r.created)}</td>
+                  <td className="num">{formatNumber(r.updated)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="muted small">Sync now and Test connection are recorded in Recent activity. No login yet: this card is only on where the status screen is on.</p>
     </Card>
   );
 }

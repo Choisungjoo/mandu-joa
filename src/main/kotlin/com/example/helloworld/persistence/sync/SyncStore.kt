@@ -297,6 +297,143 @@ class SyncStore(private val jdbc: NamedParameterJdbcTemplate) {
         ),
     ) == 1
 
+    /** One connected account, for a connection check. */
+    data class Account(
+        val id: UUID,
+        val organizationId: UUID,
+        val providerCode: String,
+        val externalAccountId: String,
+        val credentialRef: String?,
+        val status: String,
+    )
+
+    fun account(accountId: UUID): Account? = jdbc.query(
+        """
+        SELECT id, organization_id, provider_code, external_account_id, credential_ref, status
+        FROM connected_accounts WHERE id = :id
+        """.trimIndent(),
+        params("id" to accountId),
+    ) { rs, _ ->
+        Account(
+            rs.uuid("id")!!, rs.uuid("organization_id")!!, rs.getString("provider_code"),
+            rs.getString("external_account_id"), rs.getString("credential_ref"), rs.getString("status"),
+        )
+    }.singleOrNull()
+
+    // --- Read model for the Connections card -----------------------------------
+
+    data class AccountRow(
+        val id: UUID,
+        val organizationName: String,
+        val providerCode: String,
+        val providerName: String,
+        val externalAccountId: String,
+        val displayName: String?,
+        val status: String,
+        val lastCheckedAt: Instant?,
+        val lastSyncedAt: Instant?,
+    )
+
+    data class ConfigurationRow(
+        val id: UUID,
+        val accountId: UUID,
+        val resourceType: String,
+        val locationName: String?,
+        val locationStatus: String?,
+        val enabled: Boolean,
+        val intervalSeconds: Int,
+        val nextRunAt: Instant,
+        val lastRunAt: Instant?,
+        val lastSuccessAt: Instant?,
+        val consecutiveFailures: Int,
+        val running: Boolean,
+        val lastRunStatus: String?,
+        val lastError: String?,
+    )
+
+    data class RunRow(
+        val id: UUID,
+        val configurationId: UUID?,
+        val resourceType: String,
+        val locationName: String?,
+        val trigger: String,
+        val status: String,
+        val startedAt: Instant,
+        val finishedAt: Instant?,
+        val fetched: Int,
+        val created: Int,
+        val updated: Int,
+    )
+
+    fun accountRows(limit: Int): List<AccountRow> = jdbc.query(
+        """
+        SELECT a.id, o.name AS organization_name, a.provider_code, p.display_name AS provider_name,
+               a.external_account_id, a.display_name, a.status, a.last_checked_at, a.last_synced_at
+        FROM connected_accounts a
+        JOIN organizations o ON o.id = a.organization_id
+        JOIN integration_providers p ON p.code = a.provider_code
+        ORDER BY o.name, a.provider_code, a.external_account_id
+        LIMIT :limit
+        """.trimIndent(),
+        params("limit" to limit),
+    ) { rs, _ ->
+        AccountRow(
+            rs.uuid("id")!!, rs.getString("organization_name"), rs.getString("provider_code"),
+            rs.getString("provider_name"), rs.getString("external_account_id"), rs.getString("display_name"),
+            rs.getString("status"), rs.instant("last_checked_at"), rs.instant("last_synced_at"),
+        )
+    }
+
+    fun configurationRows(accountIds: Collection<UUID>): List<ConfigurationRow> =
+        if (accountIds.isEmpty()) emptyList() else jdbc.query(
+            """
+            SELECT c.id, c.connected_account_id, c.resource_type, l.name AS location_name, l.status AS location_status,
+                   c.enabled, c.interval_seconds, c.next_run_at, c.last_run_at, c.last_success_at,
+                   c.consecutive_failures,
+                   (c.lease_owner IS NOT NULL AND c.lease_expires_at > now()) AS running,
+                   r.status AS last_run_status, e.message AS last_error
+            FROM polling_configurations c
+            LEFT JOIN business_locations l ON l.id = c.location_id
+            LEFT JOIN LATERAL (
+                SELECT status FROM sync_runs WHERE polling_configuration_id = c.id ORDER BY started_at DESC LIMIT 1
+            ) r ON true
+            LEFT JOIN LATERAL (
+                SELECT se.message FROM sync_errors se JOIN sync_runs sr ON sr.id = se.sync_run_id
+                WHERE sr.polling_configuration_id = c.id AND c.consecutive_failures > 0
+                ORDER BY se.occurred_at DESC LIMIT 1
+            ) e ON true
+            WHERE c.connected_account_id IN (:ids)
+            ORDER BY CASE c.resource_type WHEN 'LOCATIONS' THEN 0 WHEN 'REVIEWS' THEN 1 ELSE 2 END, l.name
+            """.trimIndent(),
+            params("ids" to accountIds),
+        ) { rs, _ ->
+            ConfigurationRow(
+                rs.uuid("id")!!, rs.uuid("connected_account_id")!!, rs.getString("resource_type"),
+                rs.getString("location_name"), rs.getString("location_status"), rs.getBoolean("enabled"),
+                rs.getInt("interval_seconds"), rs.instant("next_run_at")!!, rs.instant("last_run_at"),
+                rs.instant("last_success_at"), rs.getInt("consecutive_failures"), rs.getBoolean("running"),
+                rs.getString("last_run_status"), rs.getString("last_error"),
+            )
+        }
+
+    fun recentRuns(limit: Int): List<RunRow> = jdbc.query(
+        """
+        SELECT r.id, r.polling_configuration_id, r.resource_type, l.name AS location_name, r.trigger_type,
+               r.status, r.started_at, r.finished_at, r.items_fetched, r.items_created, r.items_updated
+        FROM sync_runs r LEFT JOIN business_locations l ON l.id = r.location_id
+        ORDER BY r.started_at DESC
+        LIMIT :limit
+        """.trimIndent(),
+        params("limit" to limit),
+    ) { rs, _ ->
+        RunRow(
+            rs.uuid("id")!!, rs.uuid("polling_configuration_id"), rs.getString("resource_type"),
+            rs.getString("location_name"), rs.getString("trigger_type"), rs.getString("status"),
+            rs.instant("started_at")!!, rs.instant("finished_at"), rs.getInt("items_fetched"),
+            rs.getInt("items_created"), rs.getInt("items_updated"),
+        )
+    }
+
     private fun ResultSet.uuid(column: String): UUID? = getObject(column, UUID::class.java)
 
     private fun ResultSet.instant(column: String): Instant? = getTimestamp(column)?.toInstant()
