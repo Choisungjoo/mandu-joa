@@ -43,6 +43,10 @@ public class Interaction extends BaseEntity {
     @Column(name = "external_interaction_id", nullable = false, length = 512)
     private String externalInteractionId;
 
+    /** The provider's ID of the review this belongs to; links it when the review arrives later (V7). */
+    @Column(name = "external_review_id", length = 512)
+    private String externalReviewId;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "interaction_type", nullable = false, length = 30)
     private Type interactionType;
@@ -89,6 +93,8 @@ public class Interaction extends BaseEntity {
     public void setReview(Review review) { this.review = review; }
     public String getProviderCode() { return providerCode; }
     public String getExternalInteractionId() { return externalInteractionId; }
+    public @Nullable String getExternalReviewId() { return externalReviewId; }
+    public void setExternalReviewId(String externalReviewId) { this.externalReviewId = externalReviewId; }
     public Type getInteractionType() { return interactionType; }
     public AuthorType getAuthorType() { return authorType; }
     public void setAuthorType(AuthorType authorType) { this.authorType = authorType; }
