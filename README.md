@@ -2,7 +2,7 @@
 
 One dashboard for the reviews and interactions a business gets on social and listing platforms.
 
-The platform connects to external providers and polls them for new and updated reviews. It stores everything in PostgreSQL without duplicates, and lets authorized staff draft and publish replies from one place. **Google Business Profile** is the first real provider. Facebook, Instagram and other providers plug in through one shared interface, without rewriting the core.
+The platform connects to external providers and polls them for new and updated reviews. It stores everything in PostgreSQL without duplicates, and lets authorized staff draft and publish replies from one place. **Google Business Profile** will be the first real provider; today the only active provider is a mock, used in development. Facebook, Instagram and other providers plug in through one shared interface, without rewriting the core.
 
 ![Java](https://img.shields.io/badge/Java-17-orange)
 ![Kotlin](https://img.shields.io/badge/Kotlin-1.9-7F52FF)
@@ -195,7 +195,7 @@ docs/inspection.md                the baseline review from Ticket 1
 
 ## Getting started
 
-You need Docker Desktop. Java, Maven, Node and PostgreSQL are not required on your machine; they run inside the containers.
+To run the app you need Docker Desktop only. Java, Maven, Node and PostgreSQL run inside the containers.
 
 1. Add the local host name (once, as administrator):
 
@@ -215,13 +215,13 @@ You need Docker Desktop. Java, Maven, Node and PostgreSQL are not required on yo
 
 3. Open **http://mandujoa.local/status/**. The Connections card shows the mock account, its locations and their sync runs. Press **Sync now** or **Test connection** and watch the result appear in Recent activity.
 
-Running the tests needs Docker too, because they use a real PostgreSQL:
+Running the tests needs a JDK 17 and Docker (the tests start a real PostgreSQL through Testcontainers; `mvnw` downloads Maven and the build downloads Node):
 
 ```bash
 ./mvnw test          # Windows: .\mvnw.cmd test
 ```
 
-Locally the app runs only through Docker Compose; the database port is not published to the host. A staging or production server sets `SPRING_PROFILES_ACTIVE`, `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME` and `DB_PASSWORD`.
+Locally the app runs only through Docker Compose; the database port is not published to the host. A staging or production server sets `SPRING_PROFILES_ACTIVE`, `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME` and `DB_PASSWORD` (or `SPRING_DATASOURCE_PASSWORD`).
 
 ## Documentation
 
