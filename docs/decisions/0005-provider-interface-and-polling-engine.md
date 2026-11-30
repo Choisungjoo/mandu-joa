@@ -99,6 +99,7 @@ Set explicitly in all three profile files, because a missing switch means ON:
 - New code is Kotlin: `provider/`, `provider/mock`, `application/sync`, `job/PollingScheduler`, the controller in `api/sync`, tests in `src/test/kotlin`.
 - Existing Java stays Java: `ProviderRecordUpserter` gains `upsertInteraction` in Java; `PollingConfiguration` changes, if any, stay Java.
 - No new tables for the engine; one migration for the `MOCK` provider row.
+- **Amendment (2026-12-01, approved by the user):** an interaction stored before its review stayed unlinked forever, because `interactions` kept no reference to the provider's review ID and incremental syncs do not fetch old interactions again. A V7 migration adds `interactions.external_review_id`. `upsertInteraction` stores it, and `upsertReview` links interactions of the same location that are waiting for that review (`review_id IS NULL`). Due configurations also run in the order locations → reviews → interactions, so the common case links at once.
 
 ### 7. Ticket 3 coverage
 
