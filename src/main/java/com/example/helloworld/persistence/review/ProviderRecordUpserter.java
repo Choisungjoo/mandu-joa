@@ -94,6 +94,42 @@ public class ProviderRecordUpserter {
             RETURNING id, (xmax = 0) AS inserted
             """;
 
+    /**
+     * An interaction (reply, comment, question...). {@code externalReviewId} links it to its review
+     * when that review is already stored; otherwise the link is filled in by a later sync.
+     */
+    public record InteractionData(
+            UUID organizationId, UUID locationId, String providerCode,
+            String externalInteractionId, String interactionType, String externalReviewId,
+            String authorType, String authorDisplayName, String body, Instant occurredAt,
+            String rawPayloadJson) {}
+
+    private static final String UPSERT_INTERACTION = """
+            INSERT INTO interactions (
+                organization_id, location_id, review_id, provider_code, external_interaction_id,
+                interaction_type, author_type, author_display_name, body, occurred_at,
+                raw_payload, provider_data_fetched_at)
+            VALUES (
+                :organizationId, :locationId,
+                (SELECT r.id FROM reviews r WHERE r.location_id = :locationId AND r.external_review_id = :externalReviewId),
+                :providerCode, :externalInteractionId,
+                :interactionType, :authorType, :authorDisplayName, :body, :occurredAt,
+                CAST(:rawPayload AS jsonb), now())
+            ON CONFLICT ON CONSTRAINT uq_interactions_external DO UPDATE SET
+                review_id                = COALESCE(EXCLUDED.review_id, interactions.review_id),
+                author_type              = EXCLUDED.author_type,
+                author_display_name      = EXCLUDED.author_display_name,
+                body                     = EXCLUDED.body,
+                occurred_at              = EXCLUDED.occurred_at,
+                raw_payload              = EXCLUDED.raw_payload,
+                provider_data_fetched_at = now(),
+                removed_at_provider_at   = NULL,
+                content_purged_at        = NULL,
+                updated_at               = now(),
+                version                  = interactions.version + 1
+            RETURNING id, (xmax = 0) AS inserted
+            """;
+
     private final NamedParameterJdbcTemplate jdbc;
 
     public ProviderRecordUpserter(NamedParameterJdbcTemplate jdbc) {
@@ -137,6 +173,23 @@ public class ProviderRecordUpserter {
                 .addValue("replyStatus", (d.replyStatus() == null ? Review.ReplyStatus.UNANSWERED : d.replyStatus()).name())
                 .addValue("rawPayload", d.rawPayloadJson());
         return run(UPSERT_REVIEW, params);
+    }
+
+    @Transactional
+    public UpsertResult upsertInteraction(InteractionData d) {
+        var params = new MapSqlParameterSource()
+                .addValue("organizationId", d.organizationId())
+                .addValue("locationId", d.locationId())
+                .addValue("providerCode", d.providerCode())
+                .addValue("externalInteractionId", d.externalInteractionId())
+                .addValue("interactionType", d.interactionType())
+                .addValue("externalReviewId", d.externalReviewId())
+                .addValue("authorType", d.authorType() == null ? "UNKNOWN" : d.authorType())
+                .addValue("authorDisplayName", d.authorDisplayName())
+                .addValue("body", d.body())
+                .addValue("occurredAt", ts(d.occurredAt()))
+                .addValue("rawPayload", d.rawPayloadJson());
+        return run(UPSERT_INTERACTION, params);
     }
 
     private UpsertResult run(String sql, MapSqlParameterSource params) {

@@ -1,5 +1,6 @@
 package com.example.helloworld.application.sync
 
+import com.example.helloworld.config.PollingProperties
 import com.example.helloworld.persistence.audit.AuditEvent
 import com.example.helloworld.persistence.audit.AuditEventRepository
 import com.example.helloworld.persistence.integration.ConnectedAccount
@@ -30,6 +31,7 @@ class DevDataSeeder(
     private val accounts: ConnectedAccountRepository,
     private val configurations: PollingConfigurationRepository,
     private val auditEvents: AuditEventRepository,
+    private val polling: PollingProperties,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -46,7 +48,9 @@ class DevDataSeeder(
         val account = accounts.save(
             ConnectedAccount(organization, MockProvider.CODE, DEMO_ACCOUNT).apply { displayName = "Mock account" },
         )
-        configurations.save(PollingConfiguration.forAccount(account))
+        configurations.save(
+            PollingConfiguration.forAccount(account).apply { intervalSeconds = polling.defaultInterval.seconds.toInt() },
+        )
         auditEvents.save(
             AuditEvent.bySystem(organization.id, "demo.seeded", "connected_account", account.id, """{"provider":"MOCK"}"""),
         )
