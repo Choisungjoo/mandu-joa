@@ -46,7 +46,7 @@ The adapter calls the official REST APIs. The calls and fields below were **chec
 | Reviews | v4: `GET https://mybusiness.googleapis.com/v4/{parent=accounts/*/locations/*}/reviews` (`pageSize` max 50, `pageToken`, `orderBy` default `updateTime desc`); response `reviews[]`, `averageRating`, `totalReviewCount`, `nextPageToken` (absent on the last page). Valid only for verified locations |
 | Owner reply | v4 `PUT https://mybusiness.googleapis.com/v4/{name=accounts/*/locations/*/reviews/*}/reply` (creates or updates; body `{ "comment": … }`, at most 4096 bytes; returns the `ReviewReply`) and `DELETE …/reply` (returns an empty object). Valid only for verified locations |
 
-**Verified locations:** discovery stores every location it can see, but only a location with `metadata.hasVoiceOfMerchant = true` gets review configurations. For the others the screen shows the reason from `VoiceOfMerchantState`, and no review call is made (it would fail).
+**Verified locations:** discovery stores every location it can see. `ProviderLocation` gains `reviewsAvailable` (from `hasVoiceOfMerchant`) and `unavailableReason` (from `VoiceOfMerchantState`, fetched only when `hasVoiceOfMerchant` is false). V8 adds `business_locations.has_voice_of_merchant` and `voice_of_merchant_reason`, so the screen can show and filter them. Discovery creates review configurations only when `reviewsAvailable` is true. **A location that later loses verification** has its `REVIEWS` configuration disabled at the next discovery run (no failing review calls); it is re-enabled when verification returns. Providers without this concept (the mock) report `reviewsAvailable = true`.
 
 **Quotas:** Account Management, Business Information and Verifications allow 300 requests per minute once the project is approved, and **0 before approval**. The reviews API states no separate limit. Exceeding a quota returns HTTP 429.
 
@@ -54,11 +54,11 @@ Mapping to our model:
 
 - Star ratings arrive as words (`ONE` … `FIVE`) and map to 1–5; `STAR_RATING_UNSPECIFIED` maps to no rating. `reviewer.isAnonymous` maps to `reviewer_is_anonymous`.
 - The review's `name` is stored as `external_resource_name`; its `reviewId` as `external_review_id`.
-- **Replies are embedded in the review** (`reviewReply`), not a separate resource. `ProviderReview` gains an optional `ownerReply` (text, update time). The engine stores it as an `OWNER_REPLY` interaction with the ID `<review name>/reply` (the V3 convention), linked through `external_review_id` (V7). The Google provider does **not** implement `InteractionSource`, which avoids a second call per page.
-- **A reply removed at Google:** when a review arrives without a reply but we hold an `OWNER_REPLY` for it, the engine marks that interaction `removed_at_provider_at`.
+- **Replies are embedded in the review** (`reviewReply`), not a separate resource. `ProviderReview` gains an optional `ownerReply` (text, update time, moderation state, policy violation). The engine stores it as an `OWNER_REPLY` interaction with the ID `<review name>/reply` (the V3 convention), linked through `external_review_id` (V7). The Google provider does **not** implement `InteractionSource`, which avoids a second call per page. **The Ticket 3 mock keeps `InteractionSource` and never sets `ownerReply`**, so no reply is stored twice under two IDs.
+- **A reply removed at Google:** when a review arrives without a reply but we hold an `OWNER_REPLY` for it, the engine marks that interaction `removed_at_provider_at` (a new SQL step; `upsertInteraction` already clears the mark if the reply comes back). **This step runs only for providers that deliver replies through `ownerReply`** (Google); otherwise the mock's replies would be marked removed on every review sync.
 - **Incremental sync:** the reviews call has no "updated since" filter. The adapter pages newest-first and stops once `updateTime` is older than the engine's `updatedSince`, so the engine contract does not change.
 - **Out of scope:** detecting reviews deleted at Google. Newest-first incremental sync cannot see them; a periodic full resync can be added later if needed.
-- **Moderation state exists on replies only.** `ReviewReply.reviewReplyState` is `PENDING`, `APPROVED` or `REJECTED` (or `REVIEW_REPLY_STATE_UNSPECIFIED`), and `ReviewReply.policyViolation` (e.g. `HARASSMENT`, `FAKE_ENGAGEMENT`) is set only when the state is `REJECTED`. `Review` itself has no moderation field. A published reply may therefore start as `PENDING`; the next sync updates its state. The state and violation are stored with the `OWNER_REPLY` interaction (in `raw_payload`, plus a readable state on screen) and shown on the Replies card; a `REJECTED` reply is highlighted with its violation.
+- **Moderation state exists on replies only.** `ReviewReply.reviewReplyState` is `PENDING`, `APPROVED` or `REJECTED` (or `REVIEW_REPLY_STATE_UNSPECIFIED`), and `ReviewReply.policyViolation` (e.g. `HARASSMENT`, `FAKE_ENGAGEMENT`) is set only when the state is `REJECTED`. `Review` itself has no moderation field. A published reply may therefore start as `PENDING`; the next sync updates its state. V8 adds `interactions.moderation_state` and `interactions.policy_violation`; the engine stores them with the `OWNER_REPLY` interaction, and the Replies card shows them and can filter rejected replies. They are columns rather than `raw_payload` fields because retention clears `raw_payload` after 30 days, and the state of our own reply should stay visible; they describe our reply, not the customer's content.
 - `Reviewer.displayName` and `profilePhotoUrl` are only present when `isAnonymous` is false.
 - `reviewMediaItems` (photos and videos) are not synced in this ticket.
 
@@ -92,7 +92,7 @@ Mapping to our model:
 
 Providers never call `CredentialStore`; the engine resolves credentials and passes them in `AccountContext`, as today.
 
-- **V8** adds `oauth_credentials`: `id`, `provider_code`, `ciphertext`, `nonce`, `key_id`, `access_token_expires_at`, `granted_scopes`, `created_at`, `updated_at`, `version`. No token is ever stored in clear text.
+- **V8** (with the columns from §1 and §5) adds `oauth_credentials`: `id`, `provider_code`, `ciphertext`, `nonce`, `key_id`, `access_token_expires_at`, `granted_scopes`, `created_at`, `updated_at`, `version`. No token is ever stored in clear text.
 - The payload (access token, refresh token, expiry) is encrypted with **AES-256-GCM**, with a fresh random nonce per write. GCM also detects tampering; a modified row fails to decrypt instead of producing a wrong token.
 - The key comes from `TOKEN_ENCRYPTION_KEY` (base64 of exactly 32 bytes). `key_id` records which key encrypted each row, so the key can be rotated later.
 - `connected_accounts.credential_ref` holds `oauth:<id>`. One OAuth grant can reach several Google accounts, so several `connected_accounts` rows may share one reference.
@@ -124,7 +124,7 @@ Nothing is published without two explicit human actions: approving a draft, and 
 5. **Delete** a reply: V8 adds `response_publications.kind` (`PUBLISH` or `DELETE`, default `PUBLISH`). A delete is a publication of kind `DELETE` with the same confirmation, claim, retry and audit (`reply.delete_requested`, `reply.deleted`); on success the `OWNER_REPLY` interaction is marked removed and the review goes back to `UNANSWERED`.
 6. **External reply state:** the polling engine keeps syncing `reviewReply`. A reply edited or removed at Google shows up on the next sync and on screen.
 
-**Why live publishing is off in this ticket:** CLAUDE.md requires a person to approve every reply. Without login, an approval is recorded as `anonymous (no login)`, which proves that an action happened but not that an authorized person took it. That is acceptable for fake targets, not for a real customer's Google profile.
+**Why live publishing is off in this ticket:** CLAUDE.md requires a person to approve every reply. Without login, an approval is recorded as `anonymous (no login)`, which proves that an action happened but not that an authorized person took it. That is acceptable for fake targets, not for a real customer's Google profile. Google's policy also forbids automating or triggering replies without the user's prior, specific and express consent: any future feature that publishes AI drafts automatically needs a recorded, per-organization consent setting and its own ADR.
 
 `app.replies.publish-mode`, checked at startup by `ProfileSafetyCheck` **and again at publish time**:
 
@@ -190,7 +190,7 @@ Set explicitly in all three profile files:
 
 Steps, each on its own branch and merged after the full check:
 
-1. Token store: V8 (`oauth_credentials`, `response_publications.kind`), AES-GCM, `OAuthCredentialRepository`, `EncryptedCredentialStore`, `TokenService`, key handling and safety checks.
+1. Token store: V8 (`oauth_credentials`, `response_publications.kind`, `business_locations.has_voice_of_merchant` / `voice_of_merchant_reason`, `interactions.moderation_state` / `policy_violation`), AES-GCM, `OAuthCredentialRepository`, `EncryptedCredentialStore`, `TokenService`, key handling and safety checks.
 2. Google adapter (`ProviderReview.ownerReply`, `OAuthTokenSource`), fixtures and WireMock tests; engine refresh-and-retry and removed-reply handling.
 3. OAuth connection flow and the Connections card changes.
 4. Reply flow (draft, approve, publish, delete, retry job) and the Replies card.
