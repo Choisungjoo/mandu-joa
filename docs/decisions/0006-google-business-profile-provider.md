@@ -133,7 +133,7 @@ On staging, whose base URLs are Google's, `fake-only` therefore refuses every Go
 
 - **Fixtures** in `src/test/resources/google/`: representative responses in the official format for accounts, locations (paged), reviews (paged, with and without replies, every star value, anonymous reviewer), reply create, update and delete, errors (401, 403, 404, 429 with `Retry-After`, 500), and OAuth token, refresh and `invalid_grant` responses.
 - **Integration tests** run the real adapter against **WireMock**, as the test dependency `org.wiremock:wiremock-standalone`: the shaded build, so its Jetty and Jackson do not clash with Spring Boot 3.5's. Boot does not manage its version, so an exact version is pinned in `pom.xml`. Covered: discovery, paging, newest-first early stop, rating mapping, embedded replies and removed replies, reply create, update and delete, every error mapping, token refresh under concurrency, refresh-and-retry once, `invalid_grant` → `REAUTH_REQUIRED`, and the full engine sync with Google into PostgreSQL without duplicates.
-- **Dev demo (infrastructure change):** a `fake-google` WireMock container in `compose.yaml`, serving the same fixtures. The browser must reach its fake consent page, so NGINX gets a route `/fake-google/` → `fake-google:8080` on `mandujoa.local`; no new host port is published. The callback returns to `http://mandujoa.local/api/oauth/google/callback`.
+- **Dev demo (infrastructure change):** a `test-google` WireMock container in `compose.yaml`, serving the same fixtures. The browser must reach its fake consent page, so NGINX gets a route `/test-google/` → `test-google:8080` on `mandujoa.local`, in the dev Compose setup only (staging and prod NGINX have no such route); no new host port is published. The callback returns to `http://mandujoa.local/api/oauth/google/callback`.
 
 ### 7. Screens
 
@@ -175,7 +175,7 @@ Steps, each on its own branch and merged after the full check:
 2. Google adapter (`ProviderReview.ownerReply`, `OAuthTokenSource`), fixtures and WireMock tests; engine refresh-and-retry and removed-reply handling.
 3. OAuth connection flow and the Connections card changes.
 4. Reply flow (draft, approve, publish, delete, retry job) and the Replies card.
-5. `fake-google` container, NGINX route and dev demo; `adr-0006` on the last merge.
+5. `test-google` container, NGINX route and dev demo; `adr-0006` on the last merge.
 
 ## Alternatives considered
 
