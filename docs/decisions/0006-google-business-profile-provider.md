@@ -35,15 +35,20 @@ The owner made three choices before this ADR:
 
 ### 1. Google APIs used
 
-The adapter calls the official REST APIs. Endpoint versions, fields and quotas are **confirmed against Google's current documentation when API access is granted** (§9).
+The adapter calls the official REST APIs. The calls and fields below were **checked against Google's public reference documentation on 2026-12-04** (§9 lists the pages); what the public docs do not state is confirmed once API access is granted.
 
 | Capability | API and call |
 |---|---|
-| OAuth 2.0 | Authorization code flow, `access_type=offline`, scope `https://www.googleapis.com/auth/business.manage`, PKCE; token endpoint `oauth2.googleapis.com/token`; revoke |
-| Account discovery | Account Management API: `accounts.list` |
-| Location discovery | Business Information API: `accounts.locations.list` with a `readMask`; only verified locations are synced (§9: how "verified" is read) |
-| Reviews | Business Profile API v4: `accounts.locations.reviews.list` (`pageSize` up to 50, `pageToken`, ordered by update time, newest first) |
-| Owner reply | v4 `PUT …/reviews/{r}/reply` (create or update), `DELETE …/reviews/{r}/reply` |
+| OAuth 2.0 | Authorization code flow, `access_type=offline`, scope `https://www.googleapis.com/auth/business.manage` (the one scope all calls below accept), PKCE; token endpoint `oauth2.googleapis.com/token`; revoke |
+| Account discovery | Account Management v1: `GET https://mybusinessaccountmanagement.googleapis.com/v1/accounts` (`pageSize` default and max 20, `pageToken`). Fields used: `name` (`accounts/{id}`), `accountName`, `type`, `role`, `verificationState` |
+| Location discovery | Business Information v1: `GET https://mybusinessbusinessinformation.googleapis.com/v1/{parent=accounts/*}/locations` with a **required** `readMask` (e.g. `name,title,storefrontAddress,phoneNumbers,websiteUri,metadata`), `pageSize` max 100 |
+| Verification | `Location.metadata.hasVoiceOfMerchant`; when false, Verifications v1 `GET https://mybusinessverifications.googleapis.com/v1/{name=locations/*}/VoiceOfMerchantState` gives the reason (`verify`, `waitForVoiceOfMerchant`, `resolveOwnershipConflict`, `complyWithGuidelines`) |
+| Reviews | v4: `GET https://mybusiness.googleapis.com/v4/{parent=accounts/*/locations/*}/reviews` (`pageSize` max 50, `pageToken`, `orderBy` default `updateTime desc`); response `reviews[]`, `averageRating`, `totalReviewCount`, `nextPageToken` (absent on the last page). Valid only for verified locations |
+| Owner reply | v4 `PUT https://mybusiness.googleapis.com/v4/{name=accounts/*/locations/*/reviews/*}/reply` (creates or updates; body `{ "comment": … }`, at most 4096 bytes; returns the `ReviewReply`) and `DELETE …/reply` (returns an empty object). Valid only for verified locations |
+
+**Verified locations:** discovery stores every location it can see, but only a location with `metadata.hasVoiceOfMerchant = true` gets review configurations. For the others the screen shows the reason from `VoiceOfMerchantState`, and no review call is made (it would fail).
+
+**Quotas:** Account Management, Business Information and Verifications allow 300 requests per minute once the project is approved, and **0 before approval**. The reviews API states no separate limit. Exceeding a quota returns HTTP 429.
 
 Mapping to our model:
 
@@ -53,7 +58,9 @@ Mapping to our model:
 - **A reply removed at Google:** when a review arrives without a reply but we hold an `OWNER_REPLY` for it, the engine marks that interaction `removed_at_provider_at`.
 - **Incremental sync:** the reviews call has no "updated since" filter. The adapter pages newest-first and stops once `updateTime` is older than the engine's `updatedSince`, so the engine contract does not change.
 - **Out of scope:** detecting reviews deleted at Google. Newest-first incremental sync cannot see them; a periodic full resync can be added later if needed.
-- **Moderation state:** if a response carries a moderation or policy state, it is stored in `raw_payload` and shown on screen. Fields are not invented; they are added once seen in real responses.
+- **Moderation state exists on replies only.** `ReviewReply.reviewReplyState` is `PENDING`, `APPROVED` or `REJECTED` (or `REVIEW_REPLY_STATE_UNSPECIFIED`), and `ReviewReply.policyViolation` (e.g. `HARASSMENT`, `FAKE_ENGAGEMENT`) is set only when the state is `REJECTED`. `Review` itself has no moderation field. A published reply may therefore start as `PENDING`; the next sync updates its state. The state and violation are stored with the `OWNER_REPLY` interaction (in `raw_payload`, plus a readable state on screen) and shown on the Replies card; a `REJECTED` reply is highlighted with its violation.
+- `Reviewer.displayName` and `profilePhotoUrl` are only present when `isAnonymous` is false.
+- `reviewMediaItems` (photos and videos) are not synced in this ticket.
 
 ### 2. Adapter (`provider/google`, Kotlin)
 
@@ -106,7 +113,7 @@ Providers never call `CredentialStore`; the engine resolves credentials and pass
 
 Nothing is published without two explicit human actions: approving a draft, and publishing it.
 
-1. **Draft:** create or edit a `response_drafts` row (`DRAFT`). Audit `reply.draft_saved`.
+1. **Draft:** create or edit a `response_drafts` row (`DRAFT`). The text must fit Google's 4096-byte reply limit (checked in bytes, not characters, since Korean text is 3 bytes per character in UTF-8). Audit `reply.draft_saved`.
 2. **Approve:** a separate action moves it to `APPROVED`. `ResponseDraft.approve(user, at)` is called with `null` for the user while there is no login; the audit event `reply.approved` records `anonymous (no login)`.
 3. **Publish:** a separate action, with an on-screen confirmation that shows the exact text, creates a `response_publications` row (`QUEUED`) and runs it at once.
    - **Idempotency key = the publication row's own ID.** Retries of the same publication reuse it; a new publish after a final failure gets a new row and a new key, so `uq_response_publications_idempotency` is never violated.
@@ -131,7 +138,7 @@ On staging, whose base URLs are Google's, `fake-only` therefore refuses every Go
 
 ### 6. Fake Google server and tests
 
-- **Fixtures** in `src/test/resources/google/`: representative responses in the official format for accounts, locations (paged), reviews (paged, with and without replies, every star value, anonymous reviewer), reply create, update and delete, errors (401, 403, 404, 429 with `Retry-After`, 500), and OAuth token, refresh and `invalid_grant` responses.
+- **Fixtures** in `src/test/resources/google/`, built from the documented resource shapes (§9), never from guessed fields: representative responses for accounts, locations (paged), reviews (paged, with and without replies, every star value, anonymous reviewer), replies in each moderation state (`PENDING`, `APPROVED`, `REJECTED` with a `policyViolation`), a location without Voice of Merchant, reply create, update and delete, errors (401, 403, 404, 429 with `Retry-After`, 500), and OAuth token, refresh and `invalid_grant` responses.
 - **Integration tests** run the real adapter against **WireMock**, as the test dependency `org.wiremock:wiremock-standalone`: the shaded build, so its Jetty and Jackson do not clash with Spring Boot 3.5's. Boot does not manage its version, so an exact version is pinned in `pom.xml`. Covered: discovery, paging, newest-first early stop, rating mapping, embedded replies and removed replies, reply create, update and delete, every error mapping, token refresh under concurrency, refresh-and-retry once, `invalid_grant` → `REAUTH_REQUIRED`, and the full engine sync with Google into PostgreSQL without duplicates.
 - **Dev demo (infrastructure change):** a `test-google` WireMock container in `compose.yaml`, serving the same fixtures. The browser must reach its fake consent page, so NGINX gets a route `/test-google/` → `test-google:8080` on `mandujoa.local`, in the dev Compose setup only (staging and prod NGINX have no such route); no new host port is published. The callback returns to `http://mandujoa.local/api/oauth/google/callback`.
 
@@ -159,13 +166,25 @@ Set explicitly in all three profile files:
 - `app.replies.publish-mode=live` refused in every profile; in `prod` only `disabled` is allowed.
 - `prod`: every `app.google.*-base-url` must be an HTTPS Google host (`googleapis.com`, `oauth2.googleapis.com`, `accounts.google.com`).
 
-### 9. To confirm when API access is granted
+### 9. Sources and what is still open
 
-- Endpoint versions and fields for accounts, locations, reviews and replies.
-- **How "verified" is determined.** Verification is not a plain field of `locations.list`; it likely needs the Verifications API (voice of merchant). Until confirmed, discovery syncs the locations the account can access and records what the response says.
-- Quotas and rate limits for the project. Business Profile APIs need Google's approval, and quota is zero until then.
-- Moderation or policy fields on reviews and replies.
-- Google's data-retention terms for review content. The 30-day value for `GOOGLE_BUSINESS_PROFILE` is a placeholder (CLAUDE.md rule 4).
+**Checked on 2026-12-04** against Google's public documentation (no API access needed to read it):
+
+- v4 reviews: `developers.google.com/my-business/reference/rest/v4/accounts.locations.reviews` (resource, `list`, `updateReply`, `deleteReply`)
+- Account Management v1: `…/reference/accountmanagement/rest/v1/accounts` and `/list`
+- Business Information v1: `…/reference/businessinformation/rest/v1/accounts.locations` and `/list`
+- Verifications v1: `…/reference/verifications/rest/v1/locations/getVoiceOfMerchantState`
+- Limits: `developers.google.com/my-business/content/limits`; access prerequisites: `…/content/prereqs`; policies: `…/content/policies`
+
+**Policy points that shape this design** (from the policies page):
+
+- **Content may be stored for no more than 30 calendar days**, securely, and not manipulated or aggregated. This confirms the 30-day `content_retention_days` for `GOOGLE_BUSINESS_PROFILE`, which CLAUDE.md marked as a placeholder to verify.
+- **Review replies must not be automated or triggered without the user's prior, specific and express consent** — the reason for the two-step approve and publish flow (§5).
+- Replying for an end client requires that client's authorization first.
+
+**Access prerequisites** (owner's side, not code): a Business Profile that is verified and active for 60+ days, a website for the business, an application for basic API access, and seven APIs enabled in the Cloud project. There is no sandbox, and quota stays 0 until approval.
+
+**Still open until API access is granted:** whether real responses match the documented shapes in every detail (fixtures are built from the documentation), the reviews API's practical rate limit, and the exact `readMask` fields the Replies and Connections cards need.
 
 ### 10. Delivery
 
