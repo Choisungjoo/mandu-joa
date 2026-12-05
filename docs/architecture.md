@@ -24,11 +24,11 @@ Top-level packages under `com.example.helloworld` are layers; inside each, sub-p
 | Package | Holds | Today |
 |---|---|---|
 | `api` | HTTP controllers: request and response only | `HelloController`, `status.DatabaseStatusController`, `sync.SyncController` |
-| `application` | Use cases, business logic, transactions | `retention.RetentionService`, `status.*`, `sync.SyncEngine`, `sync.PollingService`, `sync.ConnectionsService`, `sync.ProviderRegistry`, `sync.DevDataSeeder`, `credentials.TokenCipher`, `credentials.TokenService`, `credentials.EncryptedCredentialStore` |
+| `application` | Use cases, business logic, transactions | `retention.RetentionService`, `status.*`, `sync.SyncEngine`, `sync.PollingService`, `sync.ConnectionsService`, `sync.ProviderRegistry`, `sync.DevDataSeeder`, `credentials.TokenCipher`, `credentials.TokenService`, `credentials.EncryptedCredentialStore`, `credentials.ProviderCredentials` |
 | `persistence` | Entities, repositories, SQL | `BaseEntity`; `audit`, `integration`, `organization`, `review` (incl. `ProviderRecordUpserter`), `sync` (incl. `SyncStore`, all engine SQL), `credentials.OAuthCredentialRepository` |
-| `provider` | External integrations behind interfaces | `ProviderIntegration` and capability interfaces, models, `ProviderException`, `CredentialStore`, `OAuthTokenSource` / `TokenSet`; `mock.MockProvider`, `mock.MockRemote` |
+| `provider` | External integrations behind interfaces | `ProviderIntegration` and capability interfaces, models, `ProviderException`, `CredentialStore`, `OAuthTokenSource` / `TokenSet`; `mock.MockProvider`, `mock.MockRemote`; `google.GoogleBusinessProfileProvider`, `google.GoogleHttp` |
 | `job` | `@Scheduled` entry points | `RetentionScheduler`, `PollingScheduler` |
-| `config` | Configuration properties and startup checks | `RetentionProperties`, `PollingProperties`, `ProfileSafetyCheck`, `GoogleHosts` |
+| `config` | Configuration properties and startup checks | `RetentionProperties`, `PollingProperties`, `ProfileSafetyCheck`, `GoogleHosts`, `GoogleProperties` (`app.google.*`) |
 
 ```
 api ──▶ application ──▶ persistence
@@ -89,7 +89,7 @@ From `CLAUDE.md`:
 
 ### Add a provider integration
 
-The mock provider (`provider/mock`, `MOCK` row in V6) is the working example; ADR [0005](decisions/0005-provider-interface-and-polling-engine.md) has the full design.
+The mock provider (`provider/mock`, `MOCK` row in V6) is the simplest example and the Google provider (`provider/google`, ADR [0006](decisions/0006-google-business-profile-provider.md)) the real one; ADR [0005](decisions/0005-provider-interface-and-polling-engine.md) has the full design.
 
 1. Add a row to `integration_providers` with a new migration (`V<n>__….sql`), including `content_retention_days` and `disconnected_purge_days`.
 2. Add a Spring bean in `provider/<name>` implementing `ProviderIntegration` and `LocationSource` (required) plus the capabilities it supports: `ReviewSource`, `InteractionSource`, `ReplyPublisher`. Gate it with a property (the mock uses `app.provider.mode=mock`, with no match when missing).
@@ -97,6 +97,8 @@ The mock provider (`provider/mock`, `MOCK` row in V6) is the working example; AD
 4. `ProviderRegistry` fails startup on a duplicate code or a missing `LocationSource`, and after Flyway if the code has no `integration_providers` row.
 5. Credentials: store only a reference in `connected_accounts.credential_ref`; `CredentialStore` resolves it through `EncryptedCredentialStore`. OAuth tokens live AES-256-GCM encrypted in `oauth_credentials` (V8); `TokenService` refreshes them under a row lock so concurrent runs never refresh twice. An OAuth provider gets its access token through `OAuthTokenSource`.
 6. Nothing else changes: `SyncEngine` handles leases, paging, incremental sync, backoff and errors (`sync_runs`, `sync_errors`), and the Connections card on `/status/` shows it. `ReplyPublisher` is not called by the engine; only a future approved-draft flow may call it.
+Google specifics (ADR 0006 step 2): `external_location_id` is `locations/{id}` and `external_resource_name` is `accounts/{a}/locations/{id}`; discovery stores `has_voice_of_merchant` and its reason and disables the REVIEWS config while a location is unverified; owner replies arrive embedded in reviews (`repliesEmbedded`) and are stored as `OWNER_REPLY` `<review name>/reply` with moderation state; `checkConnection` calls Account Management `accounts.get`; there are no INTERACTIONS configs. `ProviderCredentials` refreshes a token due within 5 minutes and retries once on `AUTH_EXPIRED`. Tests use WireMock with fixtures in `src/test/resources/google`.
+
 7. Tests run with `app.polling.enabled=false` and `app.mock.seed=false` (Surefire system properties); a test that needs them sets them explicitly.
 
 ### Add a scheduled job
