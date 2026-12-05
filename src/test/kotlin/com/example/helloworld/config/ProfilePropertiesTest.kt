@@ -36,6 +36,20 @@ class ProfilePropertiesTest {
     }
 
     @Test
+    fun `reply publishing is fake-only in dev and staging and disabled in prod (ADR 0006)`() {
+        assertThat(load("application-dev.properties").getProperty("app.replies.publish-mode")).isEqualTo("fake-only")
+        assertThat(load("application-staging.properties").getProperty("app.replies.publish-mode")).isEqualTo("fake-only")
+        assertThat(load("application-prod.properties").getProperty("app.replies.publish-mode")).isEqualTo("disabled")
+        val shared: Set<String> = load("application.properties").stringPropertyNames()
+        assertThat(shared).doesNotContain("app.replies.publish-mode")
+        // No profile file carries a token key: it only ever comes from the environment.
+        for (name in listOf("application.properties", "application-dev.properties", "application-staging.properties", "application-prod.properties")) {
+            val names: Set<String> = load(name).stringPropertyNames()
+            assertThat("TOKEN_ENCRYPTION_KEY" in names).`as`("$name has no token key").isFalse()
+        }
+    }
+
+    @Test
     fun `only dev uses the mock provider and seeds demo data (ADR 0005)`() {
         assertThat(load("application-dev.properties").getProperty("app.provider.mode")).isEqualTo("mock")
         assertThat(load("application-dev.properties").getProperty("app.mock.seed")).isEqualTo("true")
