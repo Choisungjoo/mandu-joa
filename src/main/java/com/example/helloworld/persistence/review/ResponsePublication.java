@@ -25,6 +25,13 @@ public class ResponsePublication extends BaseEntity {
 
     public enum Status { QUEUED, IN_PROGRESS, SUCCEEDED, FAILED, CANCELLED }
 
+    /** Whether the publication creates or updates the reply, or deletes it (V8, ADR 0006). */
+    public enum Kind { PUBLISH, DELETE }
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 10)
+    private Kind kind = Kind.PUBLISH;
+
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "organization_id", nullable = false)
     private Organization organization;
@@ -108,6 +115,8 @@ public class ResponsePublication extends BaseEntity {
     public Review getReview() { return review; }
     public Status getStatus() { return status; }
     public void setStatus(Status status) { this.status = status; }
+    public Kind getKind() { return kind; }
+    public void setKind(Kind kind) { this.kind = kind; }
     public String getIdempotencyKey() { return idempotencyKey; }
     public int getAttemptCount() { return attemptCount; }
     public @Nullable Instant getNextAttemptAt() { return nextAttemptAt; }

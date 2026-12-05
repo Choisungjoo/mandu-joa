@@ -77,6 +77,14 @@ public class Interaction extends BaseEntity {
     @Column(name = "content_purged_at")
     private Instant contentPurgedAt;
 
+    /** The provider's moderation of our reply, e.g. Google's PENDING, APPROVED or REJECTED (V8, ADR 0006). */
+    @Column(name = "moderation_state", length = 40)
+    private String moderationState;
+
+    /** Why the provider rejected the reply, e.g. {@code HARASSMENT}; set only when rejected. */
+    @Column(name = "policy_violation", length = 100)
+    private String policyViolation;
+
     protected Interaction() {}
 
     public Interaction(BusinessLocation location, Type type, String externalInteractionId) {
@@ -111,4 +119,8 @@ public class Interaction extends BaseEntity {
     public @Nullable Instant getRemovedAtProviderAt() { return removedAtProviderAt; }
     public void setRemovedAtProviderAt(Instant at) { this.removedAtProviderAt = at; }
     public @Nullable Instant getContentPurgedAt() { return contentPurgedAt; }
+    public @Nullable String getModerationState() { return moderationState; }
+    public void setModerationState(String moderationState) { this.moderationState = moderationState; }
+    public @Nullable String getPolicyViolation() { return policyViolation; }
+    public void setPolicyViolation(String policyViolation) { this.policyViolation = policyViolation; }
 }

@@ -58,8 +58,79 @@ class ProfileSafetyCheck : ApplicationListener<ApplicationEnvironmentPreparedEve
                 if (password == DEV_PASSWORD) {
                     problems += "the database password must not be the dev value \"$DEV_PASSWORD\""
                 }
+                tokenKeyProblem(env.getProperty(TOKEN_KEY_ENV))?.let { problems += it }
+            }
+            problems += googleProblems(env, prod)
+            problems += publishModeProblems(env.getProperty(PUBLISH_MODE), prod)
+            return problems
+        }
+
+        // --- ADR 0006 (Google Business Profile) ---------------------------------
+
+        const val TOKEN_KEY_ENV = "TOKEN_ENCRYPTION_KEY"
+        const val PUBLISH_MODE = "app.replies.publish-mode"
+        private val GOOGLE_CLIENT_ENV = listOf("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REDIRECT_URI")
+
+        /** Staging and prod need a real AES-256 key: base64 that decodes to exactly 32 bytes. */
+        private fun tokenKeyProblem(value: String?): String? {
+            if (value.isNullOrBlank()) return "$TOKEN_KEY_ENV is not set (base64 of 32 random bytes)"
+            val bytes = try {
+                java.util.Base64.getDecoder().decode(value.trim())
+            } catch (e: IllegalArgumentException) {
+                return "$TOKEN_KEY_ENV is not valid base64"
+            }
+            return if (bytes.size == 32) null else "$TOKEN_KEY_ENV must decode to exactly 32 bytes, not ${bytes.size}"
+        }
+
+        private fun googleProblems(env: Environment, prod: Boolean): List<String> {
+            if (!env.getProperty("app.google.enabled", Boolean::class.java, false)) return emptyList()
+            val problems = mutableListOf<String>()
+            if (!env.acceptsProfiles(Profiles.of("dev"))) {
+                GOOGLE_CLIENT_ENV.filter { env.getProperty(it).isNullOrBlank() }
+                    .forEach { problems += "$it is required when app.google.enabled is true" }
+            }
+            if (prod) {
+                for (property in GoogleHosts.URL_PROPERTIES) {
+                    val url = env.getProperty(property)
+                    if (url.isNullOrBlank() || !GoogleHosts.isGoogleUrl(url)) {
+                        problems += "$property must be an https Google URL in prod, was ${url ?: "unset"}"
+                    }
+                }
             }
             return problems
         }
+
+        /** No real Google reply goes out until login exists; prod refuses publishing altogether (ADR 0006). */
+        private fun publishModeProblems(mode: String?, prod: Boolean): List<String> = when {
+            mode.equals("live", ignoreCase = true) ->
+                listOf("$PUBLISH_MODE=live is refused until the login ticket: approvals cannot yet be tied to an authorized person")
+            prod && !mode.equals("disabled", ignoreCase = true) ->
+                listOf("$PUBLISH_MODE must be disabled in prod, was ${mode ?: "unset"}")
+            else -> emptyList()
+        }
+    }
+}
+
+/**
+ * Which URLs are Google's own (ADR 0006): used by the prod startup check and, at publish time,
+ * by `fake-only`, which publishes to a Google adapter only when it points somewhere else.
+ */
+object GoogleHosts {
+    /** Every Google endpoint the adapter calls; all are settings so tests and dev can use a fake server. */
+    val URL_PROPERTIES = listOf(
+        "app.google.auth-uri",
+        "app.google.token-uri",
+        "app.google.revoke-uri",
+        "app.google.account-management-base-url",
+        "app.google.business-information-base-url",
+        "app.google.verifications-base-url",
+        "app.google.reviews-base-url",
+    )
+
+    fun isGoogleUrl(url: String): Boolean {
+        val uri = runCatching { java.net.URI(url.trim()) }.getOrNull() ?: return false
+        val host = uri.host?.lowercase() ?: return false
+        return uri.scheme.equals("https", ignoreCase = true) &&
+            (host == "googleapis.com" || host.endsWith(".googleapis.com") || host == "accounts.google.com")
     }
 }

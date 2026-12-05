@@ -2,10 +2,7 @@ package com.example.helloworld.application.sync
 
 import com.example.helloworld.config.PollingProperties
 import com.example.helloworld.persistence.sync.SyncStore
-import com.example.helloworld.provider.Credentials
-import com.example.helloworld.provider.CredentialStore
 import org.slf4j.LoggerFactory
-import org.springframework.stereotype.Component
 import org.springframework.stereotype.Service
 
 /**
@@ -30,16 +27,4 @@ class PollingService(
             SyncResult(SyncResult.Status.FAILED, error = e.message)
         }
     }
-}
-
-/**
- * Until a secret store exists (Google ticket), only accounts without credentials can be synced.
- * `credential_ref` is a reference, never a secret (CLAUDE.md), so an unresolvable reference fails
- * the run with a recorded error instead of guessing.
- */
-@Component
-class ReferenceOnlyCredentialStore : CredentialStore {
-    override fun resolve(credentialRef: String?): Credentials =
-        if (credentialRef == null) Credentials.NONE
-        else throw IllegalStateException("No secret store is configured to resolve credential reference $credentialRef")
 }
