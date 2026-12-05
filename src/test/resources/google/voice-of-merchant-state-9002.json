@@ -1,0 +1,7 @@
+{
+  "hasVoiceOfMerchant": false,
+  "hasBusinessAuthority": false,
+  "verify": {
+    "hasPendingVerification": true
+  }
+}

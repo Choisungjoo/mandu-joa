@@ -1,0 +1,42 @@
+{
+  "reviews": [
+    {
+      "name": "accounts/108450000000000000001/locations/9001/reviews/AbFvOqkR2",
+      "reviewId": "AbFvOqkR2",
+      "reviewer": {
+        "displayName": "Park Sora",
+        "profilePhotoUrl": "https://example.com/photos/Park-Sora.png",
+        "isAnonymous": false
+      },
+      "starRating": "TWO",
+      "createTime": "2026-11-27T13:00:00Z",
+      "updateTime": "2026-11-27T13:00:00Z",
+      "comment": "만두가 식어서 나왔어요."
+    },
+    {
+      "name": "accounts/108450000000000000001/locations/9001/reviews/AbFvOqkR1",
+      "reviewId": "AbFvOqkR1",
+      "reviewer": {
+        "displayName": "Choi Daun",
+        "profilePhotoUrl": "https://example.com/photos/Choi-Daun.png",
+        "isAnonymous": false
+      },
+      "starRating": "ONE",
+      "createTime": "2026-11-26T19:20:00Z",
+      "updateTime": "2026-11-26T19:20:00Z",
+      "comment": "서비스가 불친절했습니다."
+    },
+    {
+      "name": "accounts/108450000000000000001/locations/9001/reviews/AbFvOqkR0",
+      "reviewId": "AbFvOqkR0",
+      "reviewer": {
+        "isAnonymous": true
+      },
+      "starRating": "STAR_RATING_UNSPECIFIED",
+      "createTime": "2026-11-25T11:00:00Z",
+      "updateTime": "2026-11-25T11:00:00Z"
+    }
+  ],
+  "averageRating": 3.0,
+  "totalReviewCount": 6
+}

@@ -1,0 +1,6 @@
+{
+  "access_token": "ya29.fake-access-token-2",
+  "expires_in": 3599,
+  "scope": "https://www.googleapis.com/auth/business.manage",
+  "token_type": "Bearer"
+}

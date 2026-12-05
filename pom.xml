@@ -24,6 +24,8 @@
         <node.version>v22.12.0</node.version>
         <!-- Not managed by Spring Boot. -->
         <archunit.version>1.5.1</archunit.version>
+        <!-- Not managed by Spring Boot; pinned exactly (ADR 0006, section 6). -->
+        <wiremock.version>3.13.2</wiremock.version>
     </properties>
 
     <dependencies>
@@ -96,6 +98,14 @@
             <groupId>com.tngtech.archunit</groupId>
             <artifactId>archunit</artifactId>
             <version>${archunit.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <!-- Fake Google server for the adapter's integration tests (ADR 0006). The standalone
+             build shades its Jetty and Jackson, so they do not clash with Spring Boot's. -->
+        <dependency>
+            <groupId>org.wiremock</groupId>
+            <artifactId>wiremock-standalone</artifactId>
+            <version>${wiremock.version}</version>
             <scope>test</scope>
         </dependency>
     </dependencies>

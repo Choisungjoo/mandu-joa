@@ -297,6 +297,33 @@ class SyncStore(private val jdbc: NamedParameterJdbcTemplate) {
         ),
     ) == 1
 
+    /**
+     * Turns a per-location configuration on or off, e.g. review syncing for a location that lost
+     * or regained verification (ADR 0006). Returns true when the setting changed.
+     */
+    fun setLocationConfigurationEnabled(locationId: UUID, resourceType: String, enabled: Boolean): Boolean = jdbc.update(
+        """
+        UPDATE polling_configurations
+        SET enabled = :enabled, next_run_at = CASE WHEN :enabled THEN now() ELSE next_run_at END,
+            updated_at = now(), version = version + 1
+        WHERE location_id = :location AND resource_type = :resourceType AND enabled <> :enabled
+        """.trimIndent(),
+        params("location" to locationId, "resourceType" to resourceType, "enabled" to enabled),
+    ) == 1
+
+    /**
+     * Marks the owner reply to a review as removed at the provider, when a review now arrives
+     * without one (ADR 0006). Returns true when a stored reply was newly marked.
+     */
+    fun markOwnerReplyRemoved(locationId: UUID, externalInteractionId: String): Boolean = jdbc.update(
+        """
+        UPDATE interactions SET removed_at_provider_at = now(), updated_at = now(), version = version + 1
+        WHERE location_id = :location AND interaction_type = 'OWNER_REPLY'
+          AND external_interaction_id = :id AND removed_at_provider_at IS NULL
+        """.trimIndent(),
+        params("location" to locationId, "id" to externalInteractionId),
+    ) == 1
+
     /** One connected account, for a connection check. */
     data class Account(
         val id: UUID,

@@ -19,6 +19,9 @@ class Credentials(private val values: Map<String, String>) {
 
     companion object {
         val NONE = Credentials(emptyMap())
+
+        /** Key of an OAuth access token, for providers that use one (ADR 0006). */
+        const val ACCESS_TOKEN = "access_token"
     }
 }
 
@@ -60,11 +63,43 @@ data class ProviderLocation(
     val websiteUrl: String? = null,
     /** The provider's raw JSON, kept for debugging and later re-mapping. */
     val rawPayloadJson: String? = null,
+    /**
+     * Whether reviews can be read and answered here (Google: the location is verified, i.e. has
+     * Voice of Merchant). Discovery creates or re-enables review syncing only when true (ADR 0006).
+     */
+    val reviewsAvailable: Boolean = true,
+    /** Why reviews are unavailable, as the provider names it (e.g. `verify`); null when available. */
+    val unavailableReason: String? = null,
 ) {
     init {
         requireExternalId("externalLocationId", externalLocationId)
     }
 }
+
+/** An account the signed-in user can reach, found right after OAuth (ADR 0006, section 4). */
+data class ProviderAccount(
+    val externalAccountId: String,
+    val name: String? = null,
+    val type: String? = null,
+    val role: String? = null,
+    val verificationState: String? = null,
+) {
+    init {
+        requireExternalId("externalAccountId", externalAccountId)
+    }
+}
+
+/**
+ * The business's reply, delivered inside the review (Google's `reviewReply`, ADR 0006 section 1).
+ * [moderationState] is the provider's review of our reply (`PENDING`, `APPROVED`, `REJECTED`);
+ * [policyViolation] says why it was rejected.
+ */
+data class ProviderOwnerReply(
+    val text: String,
+    val updatedAt: Instant? = null,
+    val moderationState: String? = null,
+    val policyViolation: String? = null,
+)
 
 data class ProviderReview(
     val externalReviewId: String,
@@ -82,6 +117,8 @@ data class ProviderReview(
     /** True when the business has already replied at the provider. */
     val answered: Boolean = false,
     val rawPayloadJson: String? = null,
+    /** Set only by providers whose reviews carry the reply ([ReviewSource.repliesEmbedded]). */
+    val ownerReply: ProviderOwnerReply? = null,
 ) {
     init {
         requireExternalId("externalReviewId", externalReviewId)
@@ -111,7 +148,8 @@ data class ProviderInteraction(
     }
 }
 
-data class PublishResult(val externalReplyId: String, val publishedAt: Instant) {
+/** [moderationState] is set when the provider reviews replies before showing them (Google: `PENDING`). */
+data class PublishResult(val externalReplyId: String, val publishedAt: Instant, val moderationState: String? = null) {
     init {
         requireExternalId("externalReplyId", externalReplyId)
     }

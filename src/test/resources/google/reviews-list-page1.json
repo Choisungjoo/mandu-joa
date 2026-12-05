@@ -1,0 +1,60 @@
+{
+  "reviews": [
+    {
+      "name": "accounts/108450000000000000001/locations/9001/reviews/AbFvOqkR5",
+      "reviewId": "AbFvOqkR5",
+      "reviewer": {
+        "displayName": "Kim Minji",
+        "profilePhotoUrl": "https://example.com/photos/Kim-Minji.png",
+        "isAnonymous": false
+      },
+      "starRating": "FIVE",
+      "createTime": "2026-11-30T09:12:00Z",
+      "updateTime": "2026-12-01T10:00:00Z",
+      "comment": "만두가 정말 맛있어요! 또 올게요.",
+      "reviewReply": {
+        "comment": "감사합니다! 또 뵙겠습니다.",
+        "updateTime": "2026-12-01T10:00:00Z",
+        "reviewReplyState": "APPROVED"
+      }
+    },
+    {
+      "name": "accounts/108450000000000000001/locations/9001/reviews/AbFvOqkR4",
+      "reviewId": "AbFvOqkR4",
+      "reviewer": {
+        "displayName": "Lee Joon",
+        "profilePhotoUrl": "https://example.com/photos/Lee-Joon.png",
+        "isAnonymous": false
+      },
+      "starRating": "FOUR",
+      "createTime": "2026-11-29T12:30:00Z",
+      "updateTime": "2026-11-30T08:00:00Z",
+      "comment": "맛있지만 대기 시간이 길었어요.",
+      "reviewReply": {
+        "comment": "기다리게 해서 죄송합니다. 개선하겠습니다.",
+        "updateTime": "2026-11-30T08:00:00Z",
+        "reviewReplyState": "PENDING"
+      }
+    },
+    {
+      "name": "accounts/108450000000000000001/locations/9001/reviews/AbFvOqkR3",
+      "reviewId": "AbFvOqkR3",
+      "reviewer": {
+        "isAnonymous": true
+      },
+      "starRating": "THREE",
+      "createTime": "2026-11-28T18:45:00Z",
+      "updateTime": "2026-11-29T07:30:00Z",
+      "comment": "보통이었어요.",
+      "reviewReply": {
+        "comment": "다음엔 더 만족하실 수 있게 하겠습니다.",
+        "updateTime": "2026-11-29T07:30:00Z",
+        "reviewReplyState": "REJECTED",
+        "policyViolation": "GENERIC_VIOLATION"
+      }
+    }
+  ],
+  "averageRating": 3.0,
+  "totalReviewCount": 6,
+  "nextPageToken": "rev-page-2"
+}

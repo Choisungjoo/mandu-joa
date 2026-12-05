@@ -50,6 +50,9 @@ class MockProvider(
     override fun publishReply(location: LocationContext, externalReviewId: String, text: String, idempotencyKey: String): PublishResult =
         remote.publishReply(location.account.externalAccountId, location.externalLocationId, externalReviewId, text, idempotencyKey)
 
+    override fun deleteReply(location: LocationContext, externalReviewId: String, idempotencyKey: String) =
+        remote.deleteReply(location.account.externalAccountId, location.externalLocationId, externalReviewId)
+
     companion object {
         /** Matches the `integration_providers` row added by V6. */
         const val CODE = "MOCK"
