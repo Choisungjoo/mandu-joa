@@ -151,6 +151,7 @@ class EncryptedCredentialStore(private val tokens: TokenService) : CredentialSto
     }
 
     companion object {
-        const val ACCESS_TOKEN = "access_token"
+        /** Same key the providers read. */
+        const val ACCESS_TOKEN = Credentials.ACCESS_TOKEN
     }
 }

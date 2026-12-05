@@ -34,6 +34,8 @@ import java.util.concurrent.TimeUnit
 @SpringBootTest(
     properties = [
         "app.provider.mode=mock",
+        // Google stays off here, so an account for it shows the "no provider is active" failure.
+        "app.google.enabled=false",
         "app.mock.page-size=2",
         "app.polling.enabled=false",
         "app.polling.overlap-seconds=0",

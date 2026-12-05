@@ -1,5 +1,6 @@
 package com.example.helloworld.application.sync
 
+import com.example.helloworld.application.credentials.ProviderCredentials
 import com.example.helloworld.config.PollingProperties
 import com.example.helloworld.persistence.review.ProviderRecordUpserter
 import com.example.helloworld.persistence.review.ProviderRecordUpserter.InteractionData
@@ -10,8 +11,9 @@ import com.example.helloworld.persistence.sync.SyncStore
 import com.example.helloworld.persistence.sync.SyncStore.Context
 import com.example.helloworld.persistence.sync.SyncStore.Counts
 import com.example.helloworld.provider.AccountContext
+import com.example.helloworld.provider.ProviderInteractionType
+import com.example.helloworld.provider.ProviderAuthorType
 import com.example.helloworld.provider.ConnectionStatus
-import com.example.helloworld.provider.CredentialStore
 import com.example.helloworld.provider.InteractionSource
 import com.example.helloworld.provider.LocationContext
 import com.example.helloworld.provider.LocationSource
@@ -72,7 +74,7 @@ class SyncEngine(
     private val store: SyncStore,
     private val registry: ProviderRegistry,
     private val upserter: ProviderRecordUpserter,
-    private val credentials: CredentialStore,
+    private val credentials: ProviderCredentials,
     private val props: PollingProperties,
     private val tx: TransactionTemplate,
 ) {
@@ -137,23 +139,25 @@ class SyncEngine(
 
         val provider = registry.find(context.providerCode)
             ?: throw ProviderException(Category.PERMANENT, "No provider is active for ${context.providerCode} (check app.provider.mode)")
-        val account = AccountContext(
-            context.accountId, context.providerCode, context.externalAccountId, credentials.resolve(context.credentialRef),
-        )
-        checkConnection(provider, account, context)
+        // Refreshes an expiring OAuth token first; an AUTH_EXPIRED call is refreshed and retried once.
+        val session = credentials.session(provider, context.accountId, context.externalAccountId, context.credentialRef)
+        checkConnection(provider, session, context)
 
         // Locations are always listed in full; reviews and interactions use the watermark minus an overlap.
         val updatedSince = if (context.resourceType == LOCATIONS) null
         else cursor.highWatermark?.minusSeconds(props.overlapSeconds)
 
         do {
-            val page = when (context.resourceType) {
-                LOCATIONS -> (provider as LocationSource).listLocations(account, progress.pageToken)
-                REVIEWS -> capability<ReviewSource>(provider, context)
-                    .listReviews(location(account, context), progress.pageToken, updatedSince)
-                INTERACTIONS -> capability<InteractionSource>(provider, context)
-                    .listInteractions(location(account, context), progress.pageToken, updatedSince)
-                else -> throw ProviderException(Category.PERMANENT, "Unknown resource type ${context.resourceType}")
+            val pageToken = progress.pageToken
+            val page = session.call { account ->
+                when (context.resourceType) {
+                    LOCATIONS -> (provider as LocationSource).listLocations(account, pageToken)
+                    REVIEWS -> capability<ReviewSource>(provider, context)
+                        .listReviews(location(account, context), pageToken, updatedSince)
+                    INTERACTIONS -> capability<InteractionSource>(provider, context)
+                        .listInteractions(location(account, context), pageToken, updatedSince)
+                    else -> throw ProviderException(Category.PERMANENT, "Unknown resource type ${context.resourceType}")
+                }
             }
             tx.executeWithoutResult {
                 if (!store.renew(context.configurationId, owner, props.leaseSeconds)) throw LeaseLost()
@@ -174,15 +178,17 @@ class SyncEngine(
     }
 
     /** Checks the connection first and stores the result; anything but ACTIVE stops the run. */
-    private fun checkConnection(provider: ProviderIntegration, account: AccountContext, context: Context) {
-        val status = provider.checkConnection(account)
+    private fun checkConnection(provider: ProviderIntegration, session: ProviderCredentials.Session, context: Context) {
+        val status = session.call { account ->
+            provider.checkConnection(account).also {
+                if (it.state == ConnectionStatus.State.REAUTH_REQUIRED) {
+                    throw ProviderException(Category.AUTH_EXPIRED, it.message ?: "The connection needs to be re-authorised")
+                }
+            }
+        }
         tx.executeWithoutResult { store.updateAccountStatus(context.accountId, status.state.name) }
-        when (status.state) {
-            ConnectionStatus.State.ACTIVE -> Unit
-            ConnectionStatus.State.REAUTH_REQUIRED ->
-                throw ProviderException(Category.AUTH_EXPIRED, status.message ?: "The connection needs to be re-authorised")
-            ConnectionStatus.State.ERROR ->
-                throw ProviderException(Category.TRANSIENT, status.message ?: "The connection check failed")
+        if (status.state == ConnectionStatus.State.ERROR) {
+            throw ProviderException(Category.TRANSIENT, status.message ?: "The connection check failed")
         }
     }
 
@@ -194,12 +200,19 @@ class SyncEngine(
                         context.organizationId, context.accountId, context.providerCode, item.type.name,
                         item.externalLocationId, item.externalResourceName, item.externalPlaceId,
                         item.name, item.address, item.phone, item.websiteUrl, item.rawPayloadJson,
+                        item.reviewsAvailable, if (item.reviewsAvailable) null else item.unavailableReason,
                     ),
                 )
-                // Discovery: each location gets its own configurations, created once.
+                // Discovery: each location gets its own configurations, created once. Review syncing
+                // follows verification: off while the provider says reviews are unavailable.
                 val interval = props.defaultInterval.seconds
                 if (provider is ReviewSource) {
-                    store.ensureLocationConfiguration(context.organizationId, context.accountId, result.id(), REVIEWS, interval)
+                    if (item.reviewsAvailable) {
+                        store.ensureLocationConfiguration(context.organizationId, context.accountId, result.id(), REVIEWS, interval)
+                        store.setLocationConfigurationEnabled(result.id(), REVIEWS, true)
+                    } else {
+                        store.setLocationConfigurationEnabled(result.id(), REVIEWS, false)
+                    }
                 }
                 if (provider is InteractionSource) {
                     store.ensureLocationConfiguration(context.organizationId, context.accountId, result.id(), INTERACTIONS, interval)
@@ -215,10 +228,10 @@ class SyncEngine(
                         item.reviewerDisplayName, item.reviewerProfilePhotoUrl, item.reviewerAnonymous,
                         item.starRating?.toShort(), item.comment, item.languageCode,
                         item.createdAt, item.updatedAt,
-                        if (item.answered) Review.ReplyStatus.ANSWERED else Review.ReplyStatus.UNANSWERED,
+                        if (item.answered || item.ownerReply != null) Review.ReplyStatus.ANSWERED else Review.ReplyStatus.UNANSWERED,
                         item.rawPayloadJson,
                     ),
-                )
+                ).also { if ((provider as? ReviewSource)?.repliesEmbedded == true) storeEmbeddedReply(context, item) }
             }
             is ProviderInteraction -> {
                 progress.seen(item.updatedAt ?: item.occurredAt)
@@ -227,12 +240,34 @@ class SyncEngine(
                         context.organizationId, context.locationId, context.providerCode,
                         item.externalInteractionId, item.type.name, item.externalReviewId,
                         item.authorType.name, item.authorDisplayName, item.body, item.occurredAt, item.rawPayloadJson,
+                        null, null,
                     ),
                 )
             }
             else -> throw IllegalArgumentException("Unexpected provider record ${item::class.simpleName}")
         }
         return if (result.inserted()) Counts(fetched = 1, created = 1) else Counts(fetched = 1, updated = 1)
+    }
+
+    /**
+     * The reply inside a review becomes its `OWNER_REPLY` interaction, `<review name>/reply` (V3
+     * convention); a review that arrives without one marks a stored reply as removed (ADR 0006).
+     */
+    private fun storeEmbeddedReply(context: Context, review: ProviderReview) {
+        val replyId = "${review.externalResourceName ?: review.externalReviewId}/reply"
+        val reply = review.ownerReply
+        if (reply == null) {
+            store.markOwnerReplyRemoved(context.locationId!!, replyId)
+            return
+        }
+        upserter.upsertInteraction(
+            InteractionData(
+                context.organizationId, context.locationId, context.providerCode,
+                replyId, ProviderInteractionType.OWNER_REPLY.name, review.externalReviewId,
+                ProviderAuthorType.OWNER.name, null, reply.text, reply.updatedAt, null,
+                reply.moderationState, reply.policyViolation,
+            ),
+        )
     }
 
     /**

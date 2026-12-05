@@ -25,7 +25,8 @@ public class ProviderRecordUpserter {
     public record LocationData(
             UUID organizationId, UUID connectedAccountId, String providerCode, String locationType,
             String externalLocationId, String externalResourceName, String externalPlaceId,
-            String name, String address, String phone, String websiteUrl, String rawPayloadJson) {}
+            String name, String address, String phone, String websiteUrl, String rawPayloadJson,
+            boolean voiceOfMerchant, String voiceOfMerchantReason) {}
 
     public record ReviewData(
             UUID organizationId, UUID locationId, String providerCode,
@@ -39,11 +40,13 @@ public class ProviderRecordUpserter {
             INSERT INTO business_locations (
                 organization_id, connected_account_id, provider_code, location_type,
                 external_location_id, external_resource_name, external_place_id,
-                name, address, phone, website_url, raw_payload, provider_data_fetched_at)
+                name, address, phone, website_url, raw_payload, provider_data_fetched_at,
+                has_voice_of_merchant, voice_of_merchant_reason)
             VALUES (
                 :organizationId, :connectedAccountId, :providerCode, :locationType,
                 :externalLocationId, :externalResourceName, :externalPlaceId,
-                :name, :address, :phone, :websiteUrl, CAST(:rawPayload AS jsonb), now())
+                :name, :address, :phone, :websiteUrl, CAST(:rawPayload AS jsonb), now(),
+                :voiceOfMerchant, :voiceOfMerchantReason)
             ON CONFLICT ON CONSTRAINT uq_business_locations_external DO UPDATE SET
                 connected_account_id     = EXCLUDED.connected_account_id,
                 location_type            = EXCLUDED.location_type,
@@ -54,6 +57,8 @@ public class ProviderRecordUpserter {
                 phone                    = EXCLUDED.phone,
                 website_url              = EXCLUDED.website_url,
                 raw_payload              = EXCLUDED.raw_payload,
+                has_voice_of_merchant    = EXCLUDED.has_voice_of_merchant,
+                voice_of_merchant_reason = EXCLUDED.voice_of_merchant_reason,
                 status                   = CASE WHEN business_locations.status = 'REMOVED_AT_PROVIDER'
                                                 THEN 'ACTIVE' ELSE business_locations.status END,
                 provider_data_fetched_at = now(),
@@ -97,25 +102,26 @@ public class ProviderRecordUpserter {
     /**
      * An interaction (reply, comment, question...). {@code externalReviewId} links it to its review
      * when that review is already stored; otherwise {@link #upsertReview} links it when the review
-     * arrives (ADR 0005 amendment, V7).
+     * arrives (ADR 0005 amendment, V7). {@code moderationState} and {@code policyViolation} are the
+     * provider's review of our own reply (ADR 0006); null for providers without moderation.
      */
     public record InteractionData(
             UUID organizationId, UUID locationId, String providerCode,
             String externalInteractionId, String interactionType, String externalReviewId,
             String authorType, String authorDisplayName, String body, Instant occurredAt,
-            String rawPayloadJson) {}
+            String rawPayloadJson, String moderationState, String policyViolation) {}
 
     private static final String UPSERT_INTERACTION = """
             INSERT INTO interactions (
                 organization_id, location_id, review_id, external_review_id, provider_code, external_interaction_id,
                 interaction_type, author_type, author_display_name, body, occurred_at,
-                raw_payload, provider_data_fetched_at)
+                raw_payload, provider_data_fetched_at, moderation_state, policy_violation)
             VALUES (
                 :organizationId, :locationId,
                 (SELECT r.id FROM reviews r WHERE r.location_id = :locationId AND r.external_review_id = :externalReviewId),
                 :externalReviewId, :providerCode, :externalInteractionId,
                 :interactionType, :authorType, :authorDisplayName, :body, :occurredAt,
-                CAST(:rawPayload AS jsonb), now())
+                CAST(:rawPayload AS jsonb), now(), :moderationState, :policyViolation)
             ON CONFLICT ON CONSTRAINT uq_interactions_external DO UPDATE SET
                 review_id                = COALESCE(EXCLUDED.review_id, interactions.review_id),
                 external_review_id       = EXCLUDED.external_review_id,
@@ -124,6 +130,8 @@ public class ProviderRecordUpserter {
                 body                     = EXCLUDED.body,
                 occurred_at              = EXCLUDED.occurred_at,
                 raw_payload              = EXCLUDED.raw_payload,
+                moderation_state         = EXCLUDED.moderation_state,
+                policy_violation         = EXCLUDED.policy_violation,
                 provider_data_fetched_at = now(),
                 removed_at_provider_at   = NULL,
                 content_purged_at        = NULL,
@@ -152,7 +160,9 @@ public class ProviderRecordUpserter {
                 .addValue("address", d.address())
                 .addValue("phone", d.phone())
                 .addValue("websiteUrl", d.websiteUrl())
-                .addValue("rawPayload", d.rawPayloadJson());
+                .addValue("rawPayload", d.rawPayloadJson())
+                .addValue("voiceOfMerchant", d.voiceOfMerchant())
+                .addValue("voiceOfMerchantReason", d.voiceOfMerchantReason());
         return run(UPSERT_LOCATION, params);
     }
 
@@ -201,7 +211,9 @@ public class ProviderRecordUpserter {
                 .addValue("authorDisplayName", d.authorDisplayName())
                 .addValue("body", d.body())
                 .addValue("occurredAt", ts(d.occurredAt()))
-                .addValue("rawPayload", d.rawPayloadJson());
+                .addValue("rawPayload", d.rawPayloadJson())
+                .addValue("moderationState", d.moderationState())
+                .addValue("policyViolation", d.policyViolation());
         return run(UPSERT_INTERACTION, params);
     }
 
