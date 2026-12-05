@@ -22,4 +22,11 @@ class SyncControllerDisabledTest(@Autowired private val mvc: MockMvc) {
         mvc.get("/api/sync/connections").andExpect { status { isNotFound() } }
         mvc.post("/api/sync/configurations/${UUID.randomUUID()}").andExpect { status { isNotFound() } }
     }
+
+    @Test
+    fun `the OAuth endpoints do not exist when the status screen is off (ADR 0006, section 4)`() {
+        mvc.get("/api/oauth/google/start").andExpect { status { isNotFound() } }
+        mvc.get("/api/oauth/google/callback").andExpect { status { isNotFound() } }
+        mvc.post("/api/oauth/accounts/${UUID.randomUUID()}/disconnect").andExpect { status { isNotFound() } }
+    }
 }

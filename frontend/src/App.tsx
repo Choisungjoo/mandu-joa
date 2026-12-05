@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import type { Activity, ConfigurationRow, Connections, DatabaseStatus, Health, Migrations, Retention, Sync, TableStat } from './types';
+import type { AccountRow, Activity, ConfigurationRow, Connections, DatabaseStatus, Health, Migrations, OAuthAttempt, Retention, Sync, TableStat } from './types';
 import { formatBytes, formatDate, formatNumber, formatRelative } from './format';
 
 const API_URL = '/api/status/database';
@@ -338,9 +338,27 @@ function configState(c: ConfigurationRow): { label: string; tone: 'ok' | 'warn' 
 }
 
 /** Sync now and Test connection (ADR 0005). Both are recorded in audit_events. */
+const GOOGLE = 'GOOGLE_BUSINESS_PROFILE';
+const GOOGLE_START_URL = '/api/oauth/google/start';
+const ATTEMPT_TONE: Record<OAuthAttempt['status'], 'ok' | 'warn' | 'bad'> = {
+  CONNECTED: 'ok', PENDING: 'warn', USED: 'warn', EXPIRED: 'warn', FAILED: 'bad',
+};
+
+/** The result the OAuth callback put in the URL (`?oauth=connected|failed`), shown once. */
+function oauthResultMessage(): string | null {
+  const params = new URLSearchParams(window.location.search);
+  const result = params.get('oauth');
+  if (!result) return null;
+  params.delete('oauth');
+  const query = params.toString();
+  window.history.replaceState(null, '', window.location.pathname + (query ? `?${query}` : '') + window.location.hash);
+  return result === 'connected' ? 'Google account connected. The first sync starts shortly.'
+    : 'Connecting the Google account failed; see Connection attempts below.';
+}
+
 function ConnectionsCard({ connections, onChange }: { connections: Connections; onChange: () => Promise<void> }) {
   const [busy, setBusy] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(() => oauthResultMessage());
 
   async function post(key: string, url: string, describe: (code: number, body: { status?: string; state?: string }) => string) {
     setBusy(key);
@@ -368,8 +386,28 @@ function ConnectionsCard({ connections, onChange }: { connections: Connections; 
       code === 200 ? `Connection check: ${(body.state ?? 'unknown').toLowerCase().replace(/_/g, ' ')}.`
         : code === 409 ? 'The account is disconnected.' : `Could not check the connection (HTTP ${code}).`);
 
+  const disconnect = (a: AccountRow) => {
+    const sharing = connections.accounts.filter(({ account }) => account.status !== 'DISCONNECTED' && account.providerCode === a.providerCode).length;
+    const ok = window.confirm(
+      `Disconnect ${a.displayName ?? a.externalAccountId}?
+
+This revokes this app's access at ${a.providerName}, deletes the stored tokens, ` +
+      `and stops syncing every account that came from the same sign-in${sharing > 1 ? ' (possibly several accounts listed here)' : ''}. ` +
+      `Their synced content is purged by the retention job. You can connect again later.`);
+    if (!ok) return;
+    return post(`disconnect-${a.id}`, `/api/oauth/accounts/${a.id}/disconnect`, (code, body) =>
+      code === 200 ? ((body as { message?: string }).message ?? 'Disconnected.')
+        : code === 409 ? 'The account is already disconnected or has no OAuth grant.' : `Could not disconnect (HTTP ${code}).`);
+  };
+
   return (
     <Card title="Connections" wide>
+      {connections.googleConnectAvailable && (
+        <p>
+          <a className="button" href={GOOGLE_START_URL}>Connect Google account</a>{' '}
+          <span className="muted small">Opens Google's consent screen; you return here afterwards.</span>
+        </p>
+      )}
       {message && <p className="small" role="status">{message}</p>}
       {connections.accounts.length === 0 ? (
         <p className="muted small">No connected accounts yet.</p>
@@ -389,6 +427,14 @@ function ConnectionsCard({ connections, onChange }: { connections: Connections; 
                 <button type="button" disabled={busy !== null} onClick={() => void testConnection(a.id)}>
                   {busy === a.id ? 'Checking…' : 'Test connection'}
                 </button>
+                {a.providerCode === GOOGLE && a.status !== 'ACTIVE' && connections.googleConnectAvailable && (
+                  <a className="button" href={GOOGLE_START_URL}>Reconnect</a>
+                )}
+                {a.providerCode === GOOGLE && a.status !== 'DISCONNECTED' && (
+                  <button type="button" disabled={busy !== null} onClick={() => void disconnect(a)}>
+                    {busy === `disconnect-${a.id}` ? 'Disconnecting…' : 'Disconnect'}
+                  </button>
+                )}
               </div>
             </div>
             <div className="table-wrap">
@@ -445,7 +491,26 @@ function ConnectionsCard({ connections, onChange }: { connections: Connections; 
           </table>
         </div>
       )}
-      <p className="muted small">Sync now and Test connection are recorded in Recent activity. No login yet: this card is only on where the status screen is on.</p>
+      {connections.oauthAttempts.length > 0 && (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Connection attempts</th><th>Result</th><th className="num">Accounts</th><th>Error</th></tr>
+            </thead>
+            <tbody>
+              {connections.oauthAttempts.map((t) => (
+                <tr key={t.id}>
+                  <td title={formatDate(t.createdAt)}>{formatRelative(t.createdAt)} <span className="muted">· {t.providerCode.toLowerCase().replace(/_/g, ' ')}</span></td>
+                  <td><span className={`pill pill-${ATTEMPT_TONE[t.status]}`}>{t.status.toLowerCase()}</span></td>
+                  <td className="num">{t.accountsFound ?? '—'}</td>
+                  <td className="small">{t.errorMessage ? <span title={t.errorCode ?? undefined}>{t.errorMessage}</span> : '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="muted small">Connect, Disconnect, Sync now and Test connection are recorded in Recent activity. No login yet: this card is only on where the status screen is on.</p>
     </Card>
   );
 }

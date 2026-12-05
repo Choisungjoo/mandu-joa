@@ -2,8 +2,10 @@ package com.example.helloworld.application.sync
 
 import com.example.helloworld.persistence.audit.AuditEvent
 import com.example.helloworld.persistence.audit.AuditEventRepository
+import com.example.helloworld.persistence.credentials.OAuthStateRepository
 import com.example.helloworld.persistence.sync.SyncStore
 import com.example.helloworld.provider.ConnectionStatus
+import com.example.helloworld.provider.OAuthConsent
 import com.example.helloworld.application.credentials.ProviderCredentials
 import com.example.helloworld.provider.ProviderException
 import com.fasterxml.jackson.databind.ObjectMapper
@@ -20,7 +22,14 @@ import java.util.UUID
 data class RequestInfo(val ipAddress: String?, val userAgent: String?, val requestId: String? = null)
 
 /** The Connections card: accounts, their configurations, and recent runs. */
-data class ConnectionsView(val accounts: List<AccountView>, val recentRuns: List<SyncStore.RunRow>) {
+data class ConnectionsView(
+    val accounts: List<AccountView>,
+    val recentRuns: List<SyncStore.RunRow>,
+    /** True when "Connect Google account" can start the OAuth flow (ADR 0006, section 7). */
+    val googleConnectAvailable: Boolean = false,
+    /** Recent OAuth connection attempts and how they ended (`oauth_states`). */
+    val oauthAttempts: List<OAuthStateRepository.Attempt> = emptyList(),
+) {
     data class AccountView(val account: SyncStore.AccountRow, val configurations: List<SyncStore.ConfigurationRow>)
 }
 
@@ -43,6 +52,7 @@ class ConnectionsService(
     private val store: SyncStore,
     private val registry: ProviderRegistry,
     private val credentials: ProviderCredentials,
+    private val oauthStates: OAuthStateRepository,
     private val auditEvents: AuditEventRepository,
     private val json: ObjectMapper,
     private val tx: TransactionTemplate,
@@ -56,6 +66,8 @@ class ConnectionsService(
         return ConnectionsView(
             accounts.map { ConnectionsView.AccountView(it, configurations[it.id].orEmpty()) },
             store.recentRuns(RECENT_RUNS),
+            googleConnectAvailable = registry.find(GOOGLE) is OAuthConsent,
+            oauthAttempts = oauthStates.recent(OAUTH_ATTEMPTS),
         )
     }
 
@@ -136,5 +148,7 @@ class ConnectionsService(
         const val ANONYMOUS = "anonymous (no login)"
         private const val MAX_ACCOUNTS = 100
         private const val RECENT_RUNS = 10
+        private const val OAUTH_ATTEMPTS = 5
+        private const val GOOGLE = "GOOGLE_BUSINESS_PROFILE"
     }
 }

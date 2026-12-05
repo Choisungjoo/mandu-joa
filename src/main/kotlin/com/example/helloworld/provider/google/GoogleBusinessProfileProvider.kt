@@ -7,6 +7,7 @@ import com.example.helloworld.provider.ConnectionStatus
 import com.example.helloworld.provider.Credentials
 import com.example.helloworld.provider.LocationContext
 import com.example.helloworld.provider.LocationSource
+import com.example.helloworld.provider.OAuthConsent
 import com.example.helloworld.provider.OAuthTokenSource
 import com.example.helloworld.provider.Page
 import com.example.helloworld.provider.ProviderAccount
@@ -42,7 +43,7 @@ import java.time.format.DateTimeParseException
 class GoogleBusinessProfileProvider(
     private val settings: GoogleProperties,
     private val json: ObjectMapper,
-) : ProviderIntegration, AccountDiscovery, LocationSource, ReviewSource, ReplyPublisher, OAuthTokenSource {
+) : ProviderIntegration, AccountDiscovery, LocationSource, ReviewSource, ReplyPublisher, OAuthTokenSource, OAuthConsent {
 
     private val http = GoogleHttp(json, settings.connectTimeout, settings.readTimeout)
 
@@ -201,6 +202,24 @@ class GoogleBusinessProfileProvider(
         "${v4Name(location)}/reviews/${GoogleHttp.encode(externalReviewId)}/reply"
 
     // --- OAuth ----------------------------------------------------------------------------
+
+    /**
+     * Google's consent screen: offline access (a refresh token), the one `business.manage` scope,
+     * PKCE S256, and `prompt=consent` so a reconnect also returns a new refresh token.
+     */
+    override fun authorizationUrl(state: String, codeChallenge: String, redirectUri: String): String =
+        settings.authUri + query(
+            "client_id" to settings.clientId,
+            "redirect_uri" to redirectUri,
+            "response_type" to "code",
+            "scope" to GoogleProperties.SCOPE,
+            "access_type" to "offline",
+            "prompt" to "consent",
+            "include_granted_scopes" to "true",
+            "state" to state,
+            "code_challenge" to codeChallenge,
+            "code_challenge_method" to "S256",
+        )
 
     override fun exchangeCode(code: String, codeVerifier: String, redirectUri: String): TokenSet = tokens(
         http.postForm(

@@ -132,9 +132,22 @@ export interface RunRow {
   updated: number;
 }
 
+export interface OAuthAttempt {
+  id: string;
+  providerCode: string;
+  status: 'PENDING' | 'USED' | 'CONNECTED' | 'FAILED' | 'EXPIRED';
+  errorCode: string | null;
+  errorMessage: string | null;
+  accountsFound: number | null;
+  createdAt: string;
+  completedAt: string | null;
+}
+
 export interface Connections {
   accounts: { account: AccountRow; configurations: ConfigurationRow[] }[];
   recentRuns: RunRow[];
+  googleConnectAvailable: boolean;
+  oauthAttempts: OAuthAttempt[];
 }
 
 export interface Activity {

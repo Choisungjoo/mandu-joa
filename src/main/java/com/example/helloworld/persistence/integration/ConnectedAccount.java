@@ -79,6 +79,13 @@ public class ConnectedAccount extends BaseEntity {
         this.disconnectedAt = at;
     }
 
+    /** Marks the account connected again after a new OAuth grant (ADR 0006, section 4). */
+    public void reconnect(Instant at) {
+        this.status = Status.ACTIVE;
+        this.disconnectedAt = null;
+        this.connectedAt = at;
+    }
+
     public Organization getOrganization() { return organization; }
     public String getProviderCode() { return providerCode; }
     public String getExternalAccountId() { return externalAccountId; }
