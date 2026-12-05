@@ -1,7 +1,7 @@
 # Architecture
 
 - **Ticket:** 1 — "its extension points are documented"
-- **Describes:** `main` at `2807a83`, after ADR [0001](decisions/0001-kotlin-for-new-code.md)–[0005](decisions/0005-provider-interface-and-polling-engine.md)
+- **Describes:** `main` at `649f813`, after ADR [0001](decisions/0001-kotlin-for-new-code.md)–[0005](decisions/0005-provider-interface-and-polling-engine.md) and step 1 of ADR [0006](decisions/0006-google-business-profile-provider.md) (encrypted token storage)
 - **See also:** [inspection.md](inspection.md) — the state before those ADRs; project rules in `CLAUDE.md` (local)
 
 ## 1. Runtime
@@ -15,7 +15,7 @@ Browser ──HTTP :80──▶ NGINX ──▶ app :8080 (Spring Boot) ──JD
 - Docker Compose project `mandujoa`: `mandujoa_nginx` (the only published port), `mandujoa_app`, `mandujoa_postgres` (volume `mandujoa_postgres-data`). All use `restart: unless-stopped`.
 - NGINX forwards every path for `mandujoa.local` and `localhost` to `app:8080`.
 - Local runs use Docker Compose only (`docker compose up -d --build`). Postgres has no host port, so running the app directly on the host is not supported (ADR 0002).
-- The schema is owned by Flyway (`src/main/resources/db/migration`, V1–V5). Hibernate only validates (`ddl-auto=validate`); the app does not start if entities and schema differ.
+- The schema is owned by Flyway (`src/main/resources/db/migration`, V1–V8). Hibernate only validates (`ddl-auto=validate`); the app does not start if entities and schema differ.
 
 ## 2. Layers
 
@@ -24,11 +24,11 @@ Top-level packages under `com.example.helloworld` are layers; inside each, sub-p
 | Package | Holds | Today |
 |---|---|---|
 | `api` | HTTP controllers: request and response only | `HelloController`, `status.DatabaseStatusController`, `sync.SyncController` |
-| `application` | Use cases, business logic, transactions | `retention.RetentionService`, `status.*`, `sync.SyncEngine`, `sync.PollingService`, `sync.ConnectionsService`, `sync.ProviderRegistry`, `sync.DevDataSeeder` |
-| `persistence` | Entities, repositories, SQL | `BaseEntity`; `audit`, `integration`, `organization`, `review` (incl. `ProviderRecordUpserter`), `sync` (incl. `SyncStore`, all engine SQL) |
-| `provider` | External integrations behind interfaces | `ProviderIntegration` and capability interfaces, models, `ProviderException`, `CredentialStore`; `mock.MockProvider`, `mock.MockRemote` |
+| `application` | Use cases, business logic, transactions | `retention.RetentionService`, `status.*`, `sync.SyncEngine`, `sync.PollingService`, `sync.ConnectionsService`, `sync.ProviderRegistry`, `sync.DevDataSeeder`, `credentials.TokenCipher`, `credentials.TokenService`, `credentials.EncryptedCredentialStore` |
+| `persistence` | Entities, repositories, SQL | `BaseEntity`; `audit`, `integration`, `organization`, `review` (incl. `ProviderRecordUpserter`), `sync` (incl. `SyncStore`, all engine SQL), `credentials.OAuthCredentialRepository` |
+| `provider` | External integrations behind interfaces | `ProviderIntegration` and capability interfaces, models, `ProviderException`, `CredentialStore`, `OAuthTokenSource` / `TokenSet`; `mock.MockProvider`, `mock.MockRemote` |
 | `job` | `@Scheduled` entry points | `RetentionScheduler`, `PollingScheduler` |
-| `config` | Configuration properties and startup checks | `RetentionProperties`, `PollingProperties`, `ProfileSafetyCheck` |
+| `config` | Configuration properties and startup checks | `RetentionProperties`, `PollingProperties`, `ProfileSafetyCheck`, `GoogleHosts` |
 
 ```
 api ──▶ application ──▶ persistence
@@ -50,9 +50,12 @@ config may be used by any layer
 | Provider mode (`app.provider.mode`) | `mock` | `live` | `live` (`mock` refused) |
 | Demo data (`app.mock.seed`) | true | false | false |
 | Polling (`app.polling.enabled`) | true | true | true |
+| Reply publishing (`app.replies.publish-mode`) | `fake-only` | `fake-only` | `disabled` (anything else refused); `live` refused everywhere until login exists |
+| Token encryption key (`TOKEN_ENCRYPTION_KEY`) | optional; unset → temporary key with a warning, tokens need re-authorization after restart | required | required |
 
 - `application.properties` holds shared settings and `spring.profiles.default=dev`. `compose.yaml` sets `SPRING_PROFILES_ACTIVE=dev`.
 - **`ProfileSafetyCheck`** (Kotlin, registered in `META-INF/spring.factories`) runs before any bean or database connection. In `staging`/`prod` it refuses a missing URL, user or password and the dev password. In `prod` it also refuses `app.status.enabled` true (including when missing) and `app.provider.mode=mock`.
+- ADR 0006 checks: in `staging`/`prod` `TOKEN_ENCRYPTION_KEY` must be base64 of exactly 32 bytes. With `app.google.enabled=true`, outside `dev` `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_REDIRECT_URI` are required, and in `prod` every `app.google.*` URL must be an https Google host (`GoogleHosts`). `app.replies.publish-mode=live` is refused in every profile; prod requires `disabled`.
 - **Feature switches default to ON when missing** (`@ConditionalOnProperty(..., matchIfMissing = true)`).
 - Environment variables:
 
@@ -62,6 +65,8 @@ config may be used by any layer
 | `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME` | staging, prod |
 | `SPRING_DATASOURCE_PASSWORD` or `DB_PASSWORD` | staging, prod |
 | `APP_STATUS_ENABLED` | staging only |
+| `TOKEN_ENCRYPTION_KEY` | staging, prod (optional in dev) |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` | staging, prod, when Google is enabled |
 | `POSTGRES_PASSWORD`, `NGINX_PORT` | `compose.yaml` only |
 
 ## 4. Languages
@@ -90,7 +95,7 @@ The mock provider (`provider/mock`, `MOCK` row in V6) is the working example; AD
 2. Add a Spring bean in `provider/<name>` implementing `ProviderIntegration` and `LocationSource` (required) plus the capabilities it supports: `ReviewSource`, `InteractionSource`, `ReplyPublisher`. Gate it with a property (the mock uses `app.provider.mode=mock`, with no match when missing).
 3. Return plain data (`Page<T>`, `ProviderReview`, …) with stable non-blank external IDs and `updated` times; throw `ProviderException` with a category (`AUTH_EXPIRED`, `RATE_LIMITED`, `TRANSIENT`, `NOT_FOUND`, `PERMANENT`). `provider` must not use `persistence`; the engine maps and writes through `ProviderRecordUpserter`.
 4. `ProviderRegistry` fails startup on a duplicate code or a missing `LocationSource`, and after Flyway if the code has no `integration_providers` row.
-5. Credentials: store only a reference in `connected_accounts.credential_ref`; `CredentialStore` resolves it (today `ReferenceOnlyCredentialStore`; a real secret store comes with the Google ticket).
+5. Credentials: store only a reference in `connected_accounts.credential_ref`; `CredentialStore` resolves it through `EncryptedCredentialStore`. OAuth tokens live AES-256-GCM encrypted in `oauth_credentials` (V8); `TokenService` refreshes them under a row lock so concurrent runs never refresh twice. An OAuth provider gets its access token through `OAuthTokenSource`.
 6. Nothing else changes: `SyncEngine` handles leases, paging, incremental sync, backoff and errors (`sync_runs`, `sync_errors`), and the Connections card on `/status/` shows it. `ReplyPublisher` is not called by the engine; only a future approved-draft flow may call it.
 7. Tests run with `app.polling.enabled=false` and `app.mock.seed=false` (Surefire system properties); a test that needs them sets them explicitly.
 
