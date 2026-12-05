@@ -73,6 +73,14 @@ public class BusinessLocation extends BaseEntity {
     @Column(name = "content_purged_at")
     private Instant contentPurgedAt;
 
+    /** Google allows review calls only with Voice of Merchant; other providers report true (V8, ADR 0006). */
+    @Column(name = "has_voice_of_merchant", nullable = false)
+    private boolean voiceOfMerchant = true;
+
+    /** Why reviews are unavailable when {@link #isVoiceOfMerchant()} is false, e.g. {@code verify}. */
+    @Column(name = "voice_of_merchant_reason", length = 100)
+    private String voiceOfMerchantReason;
+
     protected BusinessLocation() {}
 
     public BusinessLocation(Organization organization, ConnectedAccount connectedAccount, String externalLocationId) {
@@ -108,4 +116,8 @@ public class BusinessLocation extends BaseEntity {
     public @Nullable Instant getProviderDataFetchedAt() { return providerDataFetchedAt; }
     public void setProviderDataFetchedAt(Instant at) { this.providerDataFetchedAt = at; }
     public @Nullable Instant getContentPurgedAt() { return contentPurgedAt; }
+    public boolean isVoiceOfMerchant() { return voiceOfMerchant; }
+    public void setVoiceOfMerchant(boolean voiceOfMerchant) { this.voiceOfMerchant = voiceOfMerchant; }
+    public @Nullable String getVoiceOfMerchantReason() { return voiceOfMerchantReason; }
+    public void setVoiceOfMerchantReason(String reason) { this.voiceOfMerchantReason = reason; }
 }

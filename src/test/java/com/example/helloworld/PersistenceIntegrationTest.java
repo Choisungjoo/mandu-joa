@@ -68,7 +68,7 @@ class PersistenceIntegrationTest {
 
     @Test
     void migrationsAreAppliedAutomatically() {
-        assertThat(flyway.info().applied()).hasSize(7);
+        assertThat(flyway.info().applied()).hasSize(8);
         assertThat(flyway.info().pending()).isEmpty();
         assertThat(jdbc.queryForObject(
                 "SELECT content_retention_days FROM integration_providers WHERE code = 'GOOGLE_BUSINESS_PROFILE'",
