@@ -41,6 +41,7 @@ The adapter calls the official REST APIs. The calls and fields below were **chec
 |---|---|
 | OAuth 2.0 | Authorization code flow, `access_type=offline`, scope `https://www.googleapis.com/auth/business.manage` (the one scope all calls below accept), PKCE; token endpoint `oauth2.googleapis.com/token`; revoke |
 | Account discovery | Account Management v1: `GET https://mybusinessaccountmanagement.googleapis.com/v1/accounts` (`pageSize` default and max 20, `pageToken`). Fields used: `name` (`accounts/{id}`), `accountName`, `type`, `role`, `verificationState` |
+| Connection check | Account Management v1: `GET https://mybusinessaccountmanagement.googleapis.com/v1/{name=accounts/*}` (`accounts.get`), used by `checkConnection` (amended 2026-12-06) |
 | Location discovery | Business Information v1: `GET https://mybusinessbusinessinformation.googleapis.com/v1/{parent=accounts/*}/locations` with a **required** `readMask` (e.g. `name,title,storefrontAddress,phoneNumbers,websiteUri,metadata`), `pageSize` max 100 |
 | Verification | `Location.metadata.hasVoiceOfMerchant`; when false, Verifications v1 `GET https://mybusinessverifications.googleapis.com/v1/{name=locations/*}/VoiceOfMerchantState` gives the reason (`verify`, `waitForVoiceOfMerchant`, `resolveOwnershipConflict`, `complyWithGuidelines`) |
 | Reviews | v4: `GET https://mybusiness.googleapis.com/v4/{parent=accounts/*/locations/*}/reviews` (`pageSize` max 50, `pageToken`, `orderBy` default `updateTime desc`); response `reviews[]`, `averageRating`, `totalReviewCount`, `nextPageToken` (absent on the last page). Valid only for verified locations |
@@ -103,7 +104,7 @@ Providers never call `CredentialStore`; the engine resolves credentials and pass
 
 ### 4. OAuth connection flow
 
-- `GET /api/oauth/google/start` creates a short-lived `state` and PKCE verifier (stored server-side, single use, 10 minutes) and redirects to the consent screen.
+- `GET /api/oauth/google/start` creates a short-lived `state` and PKCE verifier, stored server-side in the V9 table `oauth_states` (single use, 10 minutes; used and expired rows are cleaned up; amended 2026-12-06) and redirects to the consent screen.
 - `GET /api/oauth/google/callback` checks `state`, exchanges the code through `OAuthTokenSource`, stores the encrypted tokens, discovers the accounts, upserts `connected_accounts` (provider `GOOGLE_BUSINESS_PROFILE`) and creates their `LOCATIONS` polling configurations. From then on the existing engine syncs them.
 - The redirect URI comes from `GOOGLE_REDIRECT_URI`. Google requires HTTPS for it, except for `localhost`, so live authorization happens on staging or through a `localhost` redirect. In `dev` it is `http://mandujoa.local/api/oauth/google/callback` against the fake server.
 - Audit events: `oauth.connect_started`, `oauth.connected` (with the accounts found), `oauth.failed`, `oauth.disconnected`.
@@ -214,3 +215,7 @@ Steps, each on its own branch and merged after the full check:
 - Reviews deleted at Google are not detected by incremental sync.
 - The fixtures must be kept in line with Google's real responses; §9 lists what to check.
 - Manual actions (connect, draft, approve, publish, delete) are recorded as `anonymous (no login)` until the security ticket, and real publishing waits for it.
+
+## Amendments
+
+- **2026-12-06 (Stage 3):** the OAuth `state` and PKCE verifier live in a new table `oauth_states` (V9): one row per started connection, consumed once by the callback, expiring after 10 minutes; used and expired rows are deleted by cleanup. A table rather than the HTTP session keeps the flow working across app restarts and instances and keeps failures inspectable. The API table also lists Account Management `accounts.get`, which `checkConnection` has used since Stage 2.
