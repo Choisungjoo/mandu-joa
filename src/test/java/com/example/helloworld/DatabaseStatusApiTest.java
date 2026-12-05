@@ -28,8 +28,8 @@ class DatabaseStatusApiTest {
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.connection.up").value(true))
                 .andExpect(jsonPath("$.connection.serverVersion").value(Matchers.startsWith("17")))
-                .andExpect(jsonPath("$.migrations.currentVersion").value("8"))
-                .andExpect(jsonPath("$.migrations.applied").value(8))
+                .andExpect(jsonPath("$.migrations.currentVersion").value("9"))
+                .andExpect(jsonPath("$.migrations.applied").value(9))
                 .andExpect(jsonPath("$.migrations.pending").value(0))
                 .andExpect(jsonPath("$.tables[*].name", Matchers.hasItems("reviews", "audit_events")))
                 .andExpect(jsonPath("$.retention.providers[*].code",

@@ -39,6 +39,15 @@ class OAuthCredentialRepository(private val jdbc: NamedParameterJdbcTemplate) {
         )
     }
 
+    /** Deletes the grant [id] when no `connected_accounts` row refers to it any more. */
+    fun deleteIfUnreferenced(id: UUID): Boolean = jdbc.update(
+        """
+        DELETE FROM oauth_credentials c WHERE c.id = :id
+          AND NOT EXISTS (SELECT 1 FROM connected_accounts a WHERE a.credential_ref = 'oauth:' || c.id::text)
+        """.trimIndent(),
+        MapSqlParameterSource("id", id),
+    ) > 0
+
     /** Overwrites the encrypted payload; every write uses a new nonce. */
     fun update(row: Row): Boolean = jdbc.update(
         """

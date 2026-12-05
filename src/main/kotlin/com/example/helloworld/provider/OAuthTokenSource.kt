@@ -22,6 +22,14 @@ interface OAuthTokenSource {
 }
 
 /**
+ * Optional capability: builds the provider's consent-screen URL for the authorization code flow
+ * with PKCE (ADR 0006, section 4). [codeChallenge] is the S256 challenge of the stored verifier.
+ */
+interface OAuthConsent {
+    fun authorizationUrl(state: String, codeChallenge: String, redirectUri: String): String
+}
+
+/**
  * Tokens as the provider returned them. [refreshToken] is null when the provider did not send a
  * new one (a refresh usually keeps the old one). [toString] never shows a token.
  */

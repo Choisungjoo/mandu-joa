@@ -9,4 +9,5 @@ public interface ConnectedAccountRepository extends JpaRepository<ConnectedAccou
     List<ConnectedAccount> findByOrganizationId(UUID organizationId);
     Optional<ConnectedAccount> findByOrganizationIdAndProviderCodeAndExternalAccountId(
             UUID organizationId, String providerCode, String externalAccountId);
+    List<ConnectedAccount> findByCredentialRef(String credentialRef);
 }
