@@ -1,0 +1,13 @@
+{
+  "accounts": [
+    {
+      "name": "accounts/108450000000000000001",
+      "accountName": "Mandu Joa Seoul",
+      "type": "PERSONAL",
+      "role": "PRIMARY_OWNER",
+      "verificationState": "VERIFIED",
+      "permissionLevel": "OWNER_LEVEL"
+    }
+  ],
+  "nextPageToken": "acc-page-2"
+}

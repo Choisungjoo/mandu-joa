@@ -1,0 +1,12 @@
+{
+  "accounts": [
+    {
+      "name": "accounts/108450000000000000002",
+      "accountName": "Mandu Joa Group",
+      "type": "LOCATION_GROUP",
+      "role": "MANAGER",
+      "verificationState": "VERIFIED",
+      "permissionLevel": "MEMBER_LEVEL"
+    }
+  ]
+}

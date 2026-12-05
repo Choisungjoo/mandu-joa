@@ -23,7 +23,8 @@ class DevDataSeederTest(
     @Test
     fun `startup seeds one demo organization, mock account and locations configuration`() {
         // The registry's startup check passed, so V6 added the MOCK row.
-        assertThat(registry.codes).containsExactly(MockProvider.CODE)
+        // The seeder only creates mock data; dev also registers the Google adapter (ADR 0006).
+        assertThat(registry.codes).contains(MockProvider.CODE)
 
         assertThat(count("SELECT count(*) FROM organizations WHERE slug = 'demo'")).isEqualTo(1)
         assertThat(

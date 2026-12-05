@@ -1,0 +1,25 @@
+{
+  "locations": [
+    {
+      "name": "locations/9002",
+      "title": "Mandu Joa Hongdae",
+      "storefrontAddress": {
+        "regionCode": "KR",
+        "languageCode": "ko",
+        "postalCode": "04040",
+        "administrativeArea": "서울특별시",
+        "locality": "마포구",
+        "addressLines": [
+          "와우산로 45"
+        ]
+      },
+      "phoneNumbers": {
+        "primaryPhone": "02-555-0202"
+      },
+      "websiteUri": "https://example.com/hongdae",
+      "metadata": {
+        "hasVoiceOfMerchant": false
+      }
+    }
+  ]
+}

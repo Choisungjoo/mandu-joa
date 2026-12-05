@@ -1,0 +1,26 @@
+{
+  "locations": [
+    {
+      "name": "locations/9001",
+      "title": "Mandu Joa Gangnam",
+      "storefrontAddress": {
+        "regionCode": "KR",
+        "languageCode": "ko",
+        "postalCode": "06236",
+        "administrativeArea": "서울특별시",
+        "locality": "강남구",
+        "addressLines": [
+          "테헤란로 123"
+        ]
+      },
+      "phoneNumbers": {
+        "primaryPhone": "02-555-0101"
+      },
+      "websiteUri": "https://example.com/gangnam",
+      "metadata": {
+        "hasVoiceOfMerchant": true
+      }
+    }
+  ],
+  "nextPageToken": "loc-page-2"
+}

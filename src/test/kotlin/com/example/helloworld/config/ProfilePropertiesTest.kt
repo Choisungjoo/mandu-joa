@@ -50,6 +50,22 @@ class ProfilePropertiesTest {
     }
 
     @Test
+    fun `google is on everywhere, on the fake server in dev and on Google's hosts elsewhere (ADR 0006)`() {
+        for (name in listOf("application-dev.properties", "application-staging.properties", "application-prod.properties")) {
+            val props = load(name)
+            assertThat(props.getProperty("app.google.enabled")).`as`(name).isEqualTo("true")
+            // The client secret is never committed, not even a fake one.
+            assertThat(props.getProperty("app.google.client-secret")).`as`(name).isEqualTo("\${GOOGLE_CLIENT_SECRET:}")
+            for (url in GoogleHosts.URL_PROPERTIES) {
+                val value = props.getProperty(url)
+                assertThat(value).`as`("$name $url").isNotBlank()
+                assertThat(GoogleHosts.isGoogleUrl(value)).`as`("$name $url").isEqualTo(name != "application-dev.properties")
+            }
+        }
+        assertThat(load("application.properties").stringPropertyNames().none { it.startsWith("app.google.") }).isTrue()
+    }
+
+    @Test
     fun `only dev uses the mock provider and seeds demo data (ADR 0005)`() {
         assertThat(load("application-dev.properties").getProperty("app.provider.mode")).isEqualTo("mock")
         assertThat(load("application-dev.properties").getProperty("app.mock.seed")).isEqualTo("true")
