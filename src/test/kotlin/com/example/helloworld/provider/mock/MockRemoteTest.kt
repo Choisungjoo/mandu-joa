@@ -125,4 +125,19 @@ class MockRemoteTest {
         assertThat(allReviews().single { it.externalReviewId == reviewId }.answered).isTrue()
         assertThat(remote.listInteractions(account, location, null, null).items.count { it.externalReviewId == reviewId }).isEqualTo(1)
     }
+
+    @Test
+    fun `deleting a reply removes it, twice is harmless, and the mock keeps replies out of reviews`() {
+        val reviewId = allReviews().first().externalReviewId
+        remote.publishReply(account, location, reviewId, "Thanks!", "key-del")
+
+        remote.deleteReply(account, location, reviewId)
+        remote.deleteReply(account, location, reviewId)
+
+        assertThat(allReviews().single { it.externalReviewId == reviewId }.answered).isFalse()
+        assertThat(remote.listInteractions(account, location, null, null).items.none { it.externalReviewId == reviewId }).isTrue()
+        // Replies come through InteractionSource, never inside reviews (ADR 0006): no removed-reply marking.
+        assertThat(allReviews().all { it.ownerReply == null }).isTrue()
+        assertThat(MockProvider(pageSize = 3).repliesEmbedded).isFalse()
+    }
 }

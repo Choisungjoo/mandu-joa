@@ -28,6 +28,13 @@ interface LocationSource {
 
 /** Optional: reviews, including ones updated since a point in time. */
 interface ReviewSource {
+    /**
+     * True when each review carries the business's reply ([ProviderReview.ownerReply]) instead of
+     * an [InteractionSource] delivering it. Only then does a review without a reply mean the reply
+     * was removed at the provider (ADR 0006, section 1).
+     */
+    val repliesEmbedded: Boolean get() = false
+
     /** [updatedSince] null means an initial sync: return everything. */
     fun listReviews(location: LocationContext, pageToken: String?, updatedSince: Instant?): Page<ProviderReview>
 }
@@ -43,5 +50,17 @@ interface InteractionSource {
  * `response_publications` flow calls it, after a person approves the draft (CLAUDE.md).
  */
 interface ReplyPublisher {
+    /** Creates or replaces the business's reply to a review. */
     fun publishReply(location: LocationContext, externalReviewId: String, text: String, idempotencyKey: String): PublishResult
+
+    /** Removes the business's reply. A reply that is already gone counts as removed. */
+    fun deleteReply(location: LocationContext, externalReviewId: String, idempotencyKey: String)
+}
+
+/**
+ * Optional: lists the accounts an OAuth grant can reach, before any `connected_accounts` row
+ * exists (ADR 0006, section 4). Takes the access token directly for that reason.
+ */
+interface AccountDiscovery {
+    fun listAccounts(accessToken: String, pageToken: String?): Page<ProviderAccount>
 }

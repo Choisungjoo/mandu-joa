@@ -141,6 +141,17 @@ class MockRemote(
         return PublishResult(reply.id, at).also { publishedByKey[idempotencyKey] = it }
     }
 
+    /** Removes every reply to the review; deleting twice is harmless. */
+    @Synchronized
+    fun deleteReply(accountId: String, locationId: String, reviewId: String) {
+        val location = location(callAs(accountId), locationId)
+        val review = location.reviews.find { it.id == reviewId }
+            ?: throw ProviderException(ProviderException.Category.NOT_FOUND, "Mock review $reviewId not found", httpStatus = 404)
+        location.replies.removeAll { it.reviewId == reviewId }
+        review.answered = false
+        review.updatedAt = now()
+    }
+
     // --- Controls for tests and dev -----------------------------------------
 
     /** Adds [count] new reviews at [locationId]; returns their IDs. */
