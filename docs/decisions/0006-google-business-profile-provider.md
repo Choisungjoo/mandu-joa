@@ -1,6 +1,6 @@
 # 0006. Google Business Profile provider
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-03
 - **Ticket:** 4 — Google Business Profile Integration
 
