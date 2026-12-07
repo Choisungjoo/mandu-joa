@@ -64,7 +64,7 @@ button, a.button {
 button:disabled { opacity: .6; cursor: default; }
 a.button { display: inline-block; text-decoration: none; }
 
-/* Top bar on every page: home and the screens this environment serves (/api/screens). */
+/* Top bar on both React pages: home, user screens and status (fixed links). */
 .topbar {
   display: flex;
   flex-wrap: wrap;

@@ -1,9 +1,6 @@
 package com.example.mandujoa.api.ui
 
 import com.example.mandujoa.PostgresTestConfiguration
-import org.hamcrest.Matchers.contains
-import org.hamcrest.Matchers.containsString
-import org.hamcrest.Matchers.not
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
@@ -53,19 +50,6 @@ class UserScreensDisabledTest(@Autowired private val mvc: MockMvc) {
         mvc.get("/api/replies").andExpect { status { isNotFound() } }
         mvc.post("/api/replies/drafts/${UUID.randomUUID()}/publish").andExpect { status { isNotFound() } }
         mvc.post("/api/replies/reviews/${UUID.randomUUID()}/delete-reply").andExpect { status { isNotFound() } }
-    }
-
-    @Test
-    fun `the home page and the navigation menu offer only the status screen`() {
-        mvc.get("/").andExpect {
-            status { isOk() }
-            content { string(containsString("href=\"/status/\"")) }
-            content { string(not(containsString("href=\"/app/\""))) }
-        }
-        mvc.get("/api/screens").andExpect {
-            status { isOk() }
-            jsonPath("$.screens[*].id") { value(contains("status")) }
-        }
     }
 
     @Test
