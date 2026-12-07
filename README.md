@@ -217,7 +217,7 @@ To run the app you need Docker Desktop only. Java, Maven, Node and PostgreSQL ru
 
    Flyway creates the schema, the `dev` profile seeds a demo organization with a mock account, and the polling engine starts syncing on its own.
 
-3. Open **http://mandujoa.local/app/connections**. It shows the mock account, its locations and their sync runs; press **Sync now** or **Test connection**. **http://mandujoa.local/app/replies** drafts, approves and publishes replies. The operator screen **http://mandujoa.local/status/** shows the database, jobs and every action in Recent activity.
+3. Open **http://mandujoa.local/**: the home page links the user screens and the status screen, and a bar at the top of each screen moves between them. **/app/connections** It shows the mock account, its locations and their sync runs; press **Sync now** or **Test connection**. **http://mandujoa.local/app/replies** drafts, approves and publishes replies. The operator screen **http://mandujoa.local/status/** shows the database, jobs and every action in Recent activity.
 
 4. Connect a (fake) Google account: on **/app/connections** press **Connect Google account**. The consent page comes from the `test-google` container, not from Google; press **Allow**. Two fake accounts appear, and within a minute the polling engine syncs the location Mandu Joa Gangnam and its 6 reviews into **/app/replies**. Publishing there goes to the fake only (`publish-mode=fake-only`).
 
