@@ -35,3 +35,11 @@ export function formatRelative(iso: string | null | undefined, now = Date.now())
     [Math.round(abs / 86400), 'd'];
   return diffSec >= 0 ? `in ${value} ${unit}` : `${value} ${unit} ago`;
 }
+
+/** Pill tone for a run or migration state: failed → bad, success → ok, anything else → warn. */
+export function stateTone(state: string): 'ok' | 'warn' | 'bad' {
+  const s = state.toLowerCase();
+  if (s.includes('fail')) return 'bad';
+  if (s === 'success' || s === 'baseline') return 'ok';
+  return 'warn';
+}

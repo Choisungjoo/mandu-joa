@@ -1,5 +1,6 @@
 package com.example.helloworld.api.oauth
 
+import com.example.helloworld.api.ui.UserScreensController
 import com.example.helloworld.application.oauth.DisconnectOutcome
 import com.example.helloworld.application.oauth.OAuthConnectService
 import com.example.helloworld.application.sync.RequestInfo
@@ -19,12 +20,12 @@ import org.springframework.web.util.UriComponentsBuilder
 import java.util.UUID
 
 /**
- * Google OAuth connection endpoints (ADR 0006, section 4). Without login they share the status
- * screen switch `app.status.enabled`: on in dev, off by default in staging, refused in prod.
+ * Google OAuth connection endpoints (ADR 0006, section 4). Without login they share the user
+ * screens switch `app.ui.enabled`: on in dev, off by default in staging, refused in prod.
  */
 @RestController
 @RequestMapping("/api/oauth")
-@ConditionalOnProperty(prefix = "app.status", name = ["enabled"], havingValue = "true", matchIfMissing = true)
+@ConditionalOnProperty(prefix = "app.ui", name = ["enabled"], havingValue = "true", matchIfMissing = true)
 class OAuthController(private val oauth: OAuthConnectService) {
 
     /** Redirects the browser to Google's consent screen; 503 when Google is not enabled. */
@@ -35,7 +36,7 @@ class OAuthController(private val oauth: OAuthConnectService) {
         else ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(mapOf("error" to start.error))
     }
 
-    /** Google's redirect back; always returns the browser to the status screen with the result. */
+    /** Google's redirect back; always returns the browser to the Connections screen with the result. */
     @GetMapping("/google/callback")
     fun callback(
         @RequestParam(required = false) state: String?,
@@ -44,7 +45,7 @@ class OAuthController(private val oauth: OAuthConnectService) {
         request: HttpServletRequest,
     ): ResponseEntity<Any> {
         val outcome = oauth.callback(state, code, error, requestInfo(request))
-        val target = UriComponentsBuilder.fromPath(STATUS_PAGE)
+        val target = UriComponentsBuilder.fromPath(UserScreensController.CONNECTIONS)
             .queryParam("oauth", outcome.status.name.lowercase())
             .encode().build().toUriString()
         return redirect(target)
@@ -70,8 +71,4 @@ class OAuthController(private val oauth: OAuthConnectService) {
         userAgent = request.getHeader("User-Agent"),
         requestId = request.getHeader("X-Request-Id")?.take(100),
     )
-
-    companion object {
-        const val STATUS_PAGE = "/status/"
-    }
 }
