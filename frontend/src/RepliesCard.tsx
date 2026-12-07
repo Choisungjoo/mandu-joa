@@ -205,8 +205,8 @@ export function RepliesCard({ refreshKey, onChange }: { refreshKey: number; onCh
       )}
       <p className="muted small">
         Nothing is published without two explicit actions: Approve, then Publish with a confirmation of the exact text.
-        Every action is recorded in Recent activity (as “anonymous (no login)” until login exists). No login yet: this card is
-        only on where the status screen is on.
+        Every action is recorded in the audit log (as “anonymous (no login)” until login exists). No login yet: these screens
+        are off in production.
       </p>
     </Card>
   );
