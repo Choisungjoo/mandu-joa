@@ -1,7 +1,7 @@
 # Architecture
 
 - **Ticket:** 1 — "its extension points are documented"
-- **Describes:** `main` at `43b3f9f`, after ADR [0001](decisions/0001-kotlin-for-new-code.md)–[0005](decisions/0005-provider-interface-and-polling-engine.md) and Ticket 4 Stages 1–4 of ADR [0006](decisions/0006-google-business-profile-provider.md) (token storage, Google adapter, OAuth connection flow, reply flow) and the split into user screens (`/app/`) and the operator status screen (`/status/`)
+- **Describes:** `main` at `3a5e9d1` (tag `adr-0006`), after ADR [0001](decisions/0001-kotlin-for-new-code.md)–[0005](decisions/0005-provider-interface-and-polling-engine.md) and Ticket 4 Stages 1–5 of ADR [0006](decisions/0006-google-business-profile-provider.md) (token storage, Google adapter, OAuth connection flow, reply flow, `test-google` dev demo) and the split into user screens (`/app/`) and the operator status screen (`/status/`)
 - **See also:** [inspection.md](inspection.md) — the state before those ADRs; project rules in `CLAUDE.md` (local)
 
 ## 1. Runtime
@@ -12,8 +12,8 @@ Browser ──HTTP :80──▶ NGINX ──▶ app :8080 (Spring Boot) ──JD
                     @Scheduled jobs run inside the app
 ```
 
-- Docker Compose project `mandujoa`: `mandujoa_nginx` (the only published port), `mandujoa_app`, `mandujoa_postgres` (volume `mandujoa_postgres-data`). All use `restart: unless-stopped`.
-- NGINX forwards every path for `mandujoa.local` and `localhost` to `app:8080`.
+- Docker Compose project `mandujoa`: `mandujoa_nginx` (the only published port), `mandujoa_app`, `mandujoa_postgres` (volume `mandujoa_postgres-data`) and, for the dev demo, `mandujoa_test_google` (fake Google, below). All use `restart: unless-stopped`.
+- NGINX forwards every path for `mandujoa.local` and `localhost` to `app:8080`. `nginx/default.conf` also includes `/etc/nginx/dev.d/*.conf`; only the dev `compose.yaml` mounts a file there (`nginx/dev/test-google.conf`), so staging and prod get no extra route.
 - Local runs use Docker Compose only (`docker compose up -d --build`). Postgres has no host port, so running the app directly on the host is not supported (ADR 0002).
 - The schema is owned by Flyway (`src/main/resources/db/migration`, V1–V9). Hibernate only validates (`ddl-auto=validate`); the app does not start if entities and schema differ.
 
@@ -102,6 +102,8 @@ The mock provider (`provider/mock`, `MOCK` row in V6) is the simplest example an
 Connecting an OAuth account (ADR 0006 Stage 3, section 4 as amended): `GET /api/oauth/google/start` stores a hashed `state` and a PKCE verifier in `oauth_states` (V9; single use, 10 minutes) and redirects to the consent screen; `GET /api/oauth/google/callback` takes that row once, exchanges the code, discovers the accounts, stores the tokens encrypted and upserts `connected_accounts` with a `LOCATIONS` configuration, then returns to `/app/connections?oauth=connected|failed`. `POST /api/oauth/accounts/{id}/disconnect` revokes the grant and disconnects every account that shares it. Each attempt's result stays in `oauth_states` for 7 days and shows on the Connections screen; `oauth.*` events go to `audit_events`. The endpoints follow `app.ui.enabled`, and until the login ticket new connections belong to the demo organization.
 
 Google specifics (ADR 0006 Stage 2): `external_location_id` is `locations/{id}` and `external_resource_name` is `accounts/{a}/locations/{id}`; discovery stores `has_voice_of_merchant` and its reason and disables the REVIEWS config while a location is unverified; owner replies arrive embedded in reviews (`repliesEmbedded`) and are stored as `OWNER_REPLY` `<review name>/reply` with moderation state; `checkConnection` calls Account Management `accounts.get`; there are no INTERACTIONS configs. `ProviderCredentials` refreshes a token due within 5 minutes and retries once on `AUTH_EXPIRED`. Tests use WireMock with fixtures in `src/test/resources/google`.
+
+Fake Google for the dev demo (ADR 0006 Stage 5, section 6): the `test-google` container (WireMock 3.13.2, the test dependency's version) serves `test-google/mappings/google.json` with the same fixtures mounted as `__files`; the app reaches it at `http://test-google:8080` (`application-dev.properties`) and no host port is published. The browser needs only the consent page, so NGINX routes just `/test-google/o/oauth2/` to it and answers 404 for the rest of `/test-google/` (token endpoint, APIs and WireMock's admin API stay inside the Compose network). The consent page accepts only the dev callback `http://mandujoa.local/api/oauth/google/callback` (another redirect URI gets a 400 that does not echo it) and offers Allow (`code=fake-authorization-code`) and Deny (`error=access_denied`). The token endpoint wants that code with a PKCE verifier; a reply `PUT` echoes the comment with the current time and `PENDING` moderation. `DevFakeGoogleTest` loads the same mapping file and drives consent, callback, discovery, sync, publish and delete. Fixture data is static, so a reply published in the demo stays in the app's database only. Demo: `/app/connections` → Connect Google account → Allow → two fake accounts, then the reviews of Mandu Joa Gangnam on `/app/replies`.
 
 Replying to a review (ADR 0006 Stage 4, section 5) — the Replies screen (`/app/replies`), API `/api/replies`:
 

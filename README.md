@@ -8,7 +8,7 @@ The platform connects to external providers and polls them for new and updated r
 ![Kotlin](https://img.shields.io/badge/Kotlin-1.9-7F52FF)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5-6DB33F)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-336791)
-![Flyway](https://img.shields.io/badge/Flyway-V1–V7-CC0200)
+![Flyway](https://img.shields.io/badge/Flyway-V1–V9-CC0200)
 ![React](https://img.shields.io/badge/React-TypeScript-61DAFB)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED)
 
@@ -38,7 +38,7 @@ Every accepted decision is an ADR in [`docs/decisions`](docs/decisions), and the
 
 | Area | What it does | Status |
 |---|---|---|
-| Persistence | PostgreSQL schema managed by versioned Flyway migrations (V1–V7) | ✅ Done |
+| Persistence | PostgreSQL schema managed by versioned Flyway migrations (V1–V9) | ✅ Done |
 | Deduplication | Unique keys on provider IDs plus `INSERT … ON CONFLICT` upserts | ✅ Done |
 | Retention | Daily purge of expired provider content and old operational data; every run recorded | ✅ Done |
 | Audit trail | Append-only `audit_events`; user actions and job outcomes | ✅ Done |
@@ -49,7 +49,8 @@ Every accepted decision is an ADR in [`docs/decisions`](docs/decisions), and the
 | Mock provider | Generates and updates fake reviews; simulates rate limits, auth expiry and outages | ✅ Done |
 | Polling engine | 15-minute default, pagination, initial + incremental sync, backoff, no overlapping runs | ✅ Done |
 | Manual sync | "Sync now" and "Test connection" on the Connections screen, audited | ✅ Done |
-| Google Business Profile | OAuth 2.0, real discovery, review sync, owner replies | 🚧 Planned |
+| Google Business Profile | OAuth 2.0 with PKCE, encrypted tokens, discovery, review sync, owner replies (ADR 0006); proven against a fake Google, real publishing stays off until login | ✅ Done |
+| Replies | Draft → approve → publish or delete, retries with the same idempotency key, every step audited | ✅ Done |
 | Review dashboard | Inbox, filters, draft editor, approval before publishing | 🚧 Planned |
 | Security | Login for the dashboard and APIs (today manual actions are recorded as `anonymous`) | 🚧 Planned |
 | Staging | HTTPS deployment behind NGINX on a dedicated subdomain | 🚧 Planned |
@@ -58,7 +59,7 @@ Every accepted decision is an ADR in [`docs/decisions`](docs/decisions), and the
 
 ![Architecture: Browser → NGINX → Spring Boot app → PostgreSQL inside a Docker Compose network, with provider integrations calling external platforms](docs/architecture.svg)
 
-The whole system is three containers on one private Docker network. Only NGINX is published to the host. The app and the database cannot be reached from outside.
+The whole system is three containers on one private Docker network (plus a fake Google, `test-google`, in the dev setup). Only NGINX is published to the host. The app and the database cannot be reached from outside.
 
 ### 1. A request, step by step
 
@@ -184,13 +185,14 @@ src/main/kotlin ┘
     job/          RetentionScheduler, PollingScheduler
     config/       RetentionProperties, PollingProperties, ProfileSafetyCheck
 src/main/resources/
-    db/migration/                 V1 – V7
+    db/migration/                 V1 – V9
     application.properties        shared settings
     application-{dev,staging,prod}.properties
 src/test/{java,kotlin}/           real PostgreSQL via Testcontainers, ArchUnit
 frontend/                         React + TypeScript: user screens (/app/) and status screen (/status/), built into the jar
-compose.yaml · Dockerfile · nginx/default.conf
-docs/decisions/                   ADR 0001 – 0005
+compose.yaml · Dockerfile · nginx/default.conf · nginx/dev/ (dev-only routes)
+test-google/mappings/            the fake Google served in dev (WireMock), with the test fixtures
+docs/decisions/                   ADR 0001 – 0006
 docs/architecture.md              how to add a provider, job, endpoint, table, setting, screen or test
 docs/inspection.md                the baseline review from Ticket 1
 ```
@@ -216,6 +218,8 @@ To run the app you need Docker Desktop only. Java, Maven, Node and PostgreSQL ru
    Flyway creates the schema, the `dev` profile seeds a demo organization with a mock account, and the polling engine starts syncing on its own.
 
 3. Open **http://mandujoa.local/app/connections**. It shows the mock account, its locations and their sync runs; press **Sync now** or **Test connection**. **http://mandujoa.local/app/replies** drafts, approves and publishes replies. The operator screen **http://mandujoa.local/status/** shows the database, jobs and every action in Recent activity.
+
+4. Connect a (fake) Google account: on **/app/connections** press **Connect Google account**. The consent page comes from the `test-google` container, not from Google; press **Allow**. Two fake accounts appear, and within a minute the polling engine syncs the location Mandu Joa Gangnam and its 6 reviews into **/app/replies**. Publishing there goes to the fake only (`publish-mode=fake-only`).
 
 Running the tests needs a JDK 17 and Docker (the tests start a real PostgreSQL through Testcontainers; `mvnw` downloads Maven and the build downloads Node):
 
