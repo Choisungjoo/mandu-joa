@@ -3,7 +3,6 @@ package com.example.mandujoa.api.ui
 import jakarta.servlet.FilterChain
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
-import org.springframework.core.env.Environment
 import org.springframework.stereotype.Component
 import org.springframework.web.filter.OncePerRequestFilter
 import org.springframework.web.util.UrlPathHelper
@@ -11,16 +10,13 @@ import org.springframework.web.util.UrlPathHelper
 /**
  * Makes a switched-off screen gone, its page files included. Spring Boot serves everything under
  * `static/` by itself, so without this filter `/app/index.html` (or `/status/index.html`) would still
- * load while the screen's controller and APIs are off. Same defaults as the controllers: a missing
- * switch means on.
+ * load while the screen's controller and APIs are off. The switches come from [ScreenSwitches]
+ * (a missing switch means on, as for the controllers).
  */
 @Component
-class SwitchedOffScreensFilter(env: Environment) : OncePerRequestFilter() {
+class SwitchedOffScreensFilter(switches: ScreenSwitches) : OncePerRequestFilter() {
 
-    private val offPrefixes: List<String> = buildList {
-        if (!env.getProperty("app.ui.enabled", Boolean::class.java, true)) add("/app")
-        if (!env.getProperty("app.status.enabled", Boolean::class.java, true)) add("/status")
-    }
+    private val offPrefixes: List<String> = switches.offPrefixes
 
     override fun shouldNotFilter(request: HttpServletRequest): Boolean {
         if (offPrefixes.isEmpty()) return true

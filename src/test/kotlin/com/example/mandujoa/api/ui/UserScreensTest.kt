@@ -1,6 +1,9 @@
 package com.example.mandujoa.api.ui
 
 import com.example.mandujoa.PostgresTestConfiguration
+import org.hamcrest.Matchers.contains
+import org.hamcrest.Matchers.containsString
+import org.hamcrest.Matchers.not
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
@@ -33,10 +36,22 @@ class UserScreensTest(@Autowired private val mvc: MockMvc) {
     }
 
     @Test
-    fun `the home page carries the product name`() {
+    fun `the home page carries the product name and links only the screens that are on`() {
         mvc.get("/").andExpect {
             status { isOk() }
-            content { string(org.hamcrest.Matchers.containsString("<h1>Mandujoa</h1>")) }
+            content { string(containsString("<h1>Mandujoa</h1>")) }
+            content { string(containsString("href=\"/app/\"")) }
+            content { string(not(containsString("href=\"/status/\""))) }
+        }
+    }
+
+    @Test
+    fun `the navigation menu lists only the screens that are on`() {
+        mvc.get("/api/screens").andExpect {
+            status { isOk() }
+            header { string("Cache-Control", "no-store") }
+            jsonPath("$.screens[*].id") { value(contains("app")) }
+            jsonPath("$.screens[0].path") { value("/app/") }
         }
     }
 }
