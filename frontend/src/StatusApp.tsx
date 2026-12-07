@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Card } from './Card';
+import { TopBar } from './TopBar';
 import type { Activity, DatabaseStatus, Health, Migrations, Retention, Sync, TableStat } from './types';
 import { formatBytes, formatDate, formatNumber, formatRelative, stateTone } from './format';
 
@@ -58,13 +59,13 @@ export function StatusApp() {
 
   return (
     <main className="page">
+      <TopBar current="status" />
       <header className="header">
         <div>
-          <div className="tag">Mandujoa · operators</div>
+          <div className="tag">Operators</div>
           <h1>Database status</h1>
           <p className="muted">
             {status ? <>Checked {formatDate(status.checkedAt)}</> : 'Checking…'}
-            {' · '}Connections and Replies are on the <a href="/app/">user screens</a>.
           </p>
         </div>
         <div className="controls">

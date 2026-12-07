@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type MouseEvent } from 'react';
 import { ConnectionsCard } from './ConnectionsCard';
 import { RepliesCard } from './RepliesCard';
+import { TopBar } from './TopBar';
 import type { Connections } from './types';
 
 // The user screens, served from /app/ with one address per screen. The operator screen
@@ -96,9 +97,10 @@ export function UserApp() {
 
   return (
     <main className="page">
+      <TopBar current="app" />
       <header className="header">
         <div>
-          <div className="tag">Mandujoa</div>
+          <div className="tag">User screens</div>
           <h1>{current.label}</h1>
           <p className="muted">{current.intro}</p>
         </div>
