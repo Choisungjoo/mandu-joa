@@ -1,7 +1,7 @@
 # Architecture
 
 - **Ticket:** 1 — "its extension points are documented"
-- **Describes:** `main` at `649f813`, after ADR [0001](decisions/0001-kotlin-for-new-code.md)–[0005](decisions/0005-provider-interface-and-polling-engine.md) and step 1 of ADR [0006](decisions/0006-google-business-profile-provider.md) (encrypted token storage)
+- **Describes:** `main` at `04fd234`, after ADR [0001](decisions/0001-kotlin-for-new-code.md)–[0005](decisions/0005-provider-interface-and-polling-engine.md) and Ticket 4 Stages 1–4 of ADR [0006](decisions/0006-google-business-profile-provider.md) (token storage, Google adapter, OAuth connection flow, reply flow)
 - **See also:** [inspection.md](inspection.md) — the state before those ADRs; project rules in `CLAUDE.md` (local)
 
 ## 1. Runtime
@@ -15,7 +15,7 @@ Browser ──HTTP :80──▶ NGINX ──▶ app :8080 (Spring Boot) ──JD
 - Docker Compose project `mandujoa`: `mandujoa_nginx` (the only published port), `mandujoa_app`, `mandujoa_postgres` (volume `mandujoa_postgres-data`). All use `restart: unless-stopped`.
 - NGINX forwards every path for `mandujoa.local` and `localhost` to `app:8080`.
 - Local runs use Docker Compose only (`docker compose up -d --build`). Postgres has no host port, so running the app directly on the host is not supported (ADR 0002).
-- The schema is owned by Flyway (`src/main/resources/db/migration`, V1–V8). Hibernate only validates (`ddl-auto=validate`); the app does not start if entities and schema differ.
+- The schema is owned by Flyway (`src/main/resources/db/migration`, V1–V9). Hibernate only validates (`ddl-auto=validate`); the app does not start if entities and schema differ.
 
 ## 2. Layers
 
@@ -23,12 +23,12 @@ Top-level packages under `com.example.helloworld` are layers; inside each, sub-p
 
 | Package | Holds | Today |
 |---|---|---|
-| `api` | HTTP controllers: request and response only | `HelloController`, `status.DatabaseStatusController`, `sync.SyncController`, `oauth.OAuthController` |
-| `application` | Use cases, business logic, transactions | `retention.RetentionService`, `status.*`, `sync.SyncEngine`, `sync.PollingService`, `sync.ConnectionsService`, `sync.ProviderRegistry`, `sync.DevDataSeeder`, `credentials.TokenCipher`, `credentials.TokenService`, `credentials.EncryptedCredentialStore`, `credentials.ProviderCredentials`, `oauth.OAuthConnectService` |
-| `persistence` | Entities, repositories, SQL | `BaseEntity`; `audit`, `integration`, `organization`, `review` (incl. `ProviderRecordUpserter`), `sync` (incl. `SyncStore`, all engine SQL), `credentials.OAuthCredentialRepository`, `credentials.OAuthStateRepository` |
+| `api` | HTTP controllers: request and response only | `HelloController`, `status.DatabaseStatusController`, `sync.SyncController`, `oauth.OAuthController`, `replies.RepliesController` |
+| `application` | Use cases, business logic, transactions | `retention.RetentionService`, `status.*`, `sync.SyncEngine`, `sync.PollingService`, `sync.ConnectionsService`, `sync.ProviderRegistry`, `sync.DevDataSeeder`, `credentials.TokenCipher`, `credentials.TokenService`, `credentials.EncryptedCredentialStore`, `credentials.ProviderCredentials`, `oauth.OAuthConnectService`, `replies.ReplyService`, `replies.PublishPolicy` |
+| `persistence` | Entities, repositories, SQL | `BaseEntity`; `audit`, `integration`, `organization`, `review` (incl. `ProviderRecordUpserter`, `ReplyStore`: all reply-flow SQL), `sync` (incl. `SyncStore`, all engine SQL), `credentials.OAuthCredentialRepository`, `credentials.OAuthStateRepository` |
 | `provider` | External integrations behind interfaces | `ProviderIntegration` and capability interfaces, models, `ProviderException`, `CredentialStore`, `OAuthTokenSource` / `OAuthConsent` / `TokenSet`; `mock.MockProvider`, `mock.MockRemote`; `google.GoogleBusinessProfileProvider`, `google.GoogleHttp` |
-| `job` | `@Scheduled` entry points | `RetentionScheduler`, `PollingScheduler` |
-| `config` | Configuration properties and startup checks | `RetentionProperties`, `PollingProperties`, `ProfileSafetyCheck`, `GoogleHosts`, `GoogleProperties` (`app.google.*`) |
+| `job` | `@Scheduled` entry points | `RetentionScheduler`, `PollingScheduler`, `ReplyRetryScheduler` |
+| `config` | Configuration properties and startup checks | `RetentionProperties`, `PollingProperties`, `ProfileSafetyCheck`, `GoogleHosts`, `GoogleProperties` (`app.google.*`), `RepliesProperties` (`app.replies.*`) |
 
 ```
 api ──▶ application ──▶ persistence
@@ -51,6 +51,7 @@ config may be used by any layer
 | Demo data (`app.mock.seed`) | true | false | false |
 | Polling (`app.polling.enabled`) | true | true | true |
 | Reply publishing (`app.replies.publish-mode`) | `fake-only` | `fake-only` | `disabled` (anything else refused); `live` refused everywhere until login exists |
+| Reply retry job (`app.replies.retry.enabled`) | true | true | true (finds nothing while publishing is disabled) |
 | Token encryption key (`TOKEN_ENCRYPTION_KEY`) | optional; unset → temporary key with a warning, tokens need re-authorization after restart | required | required |
 
 - `application.properties` holds shared settings and `spring.profiles.default=dev`. `compose.yaml` sets `SPRING_PROFILES_ACTIVE=dev`.
@@ -96,12 +97,21 @@ The mock provider (`provider/mock`, `MOCK` row in V6) is the simplest example an
 3. Return plain data (`Page<T>`, `ProviderReview`, …) with stable non-blank external IDs and `updated` times; throw `ProviderException` with a category (`AUTH_EXPIRED`, `RATE_LIMITED`, `TRANSIENT`, `NOT_FOUND`, `PERMANENT`). `provider` must not use `persistence`; the engine maps and writes through `ProviderRecordUpserter`.
 4. `ProviderRegistry` fails startup on a duplicate code or a missing `LocationSource`, and after Flyway if the code has no `integration_providers` row.
 5. Credentials: store only a reference in `connected_accounts.credential_ref`; `CredentialStore` resolves it through `EncryptedCredentialStore`. OAuth tokens live AES-256-GCM encrypted in `oauth_credentials` (V8); `TokenService` refreshes them under a row lock so concurrent runs never refresh twice. An OAuth provider gets its access token through `OAuthTokenSource`.
-6. Nothing else changes: `SyncEngine` handles leases, paging, incremental sync, backoff and errors (`sync_runs`, `sync_errors`), and the Connections card on `/status/` shows it. `ReplyPublisher` is not called by the engine; only a future approved-draft flow may call it.
+6. Nothing else changes: `SyncEngine` handles leases, paging, incremental sync, backoff and errors (`sync_runs`, `sync_errors`), and the Connections card on `/status/` shows it. `ReplyPublisher` is never called by the engine; only `ReplyService` calls it, for a draft a person approved and then confirmed (below).
 Connecting an OAuth account (ADR 0006 Stage 3, section 4 as amended): `GET /api/oauth/google/start` stores a hashed `state` and a PKCE verifier in `oauth_states` (V9; single use, 10 minutes) and redirects to the consent screen; `GET /api/oauth/google/callback` takes that row once, exchanges the code, discovers the accounts, stores the tokens encrypted and upserts `connected_accounts` with a `LOCATIONS` configuration, then returns to `/status/?oauth=connected|failed`. `POST /api/oauth/accounts/{id}/disconnect` revokes the grant and disconnects every account that shares it. Each attempt's result stays in `oauth_states` for 7 days and shows on the Connections card; `oauth.*` events go to `audit_events`. The endpoints follow `app.status.enabled`, and until the login ticket new connections belong to the demo organization.
 
-Google specifics (ADR 0006 step 2): `external_location_id` is `locations/{id}` and `external_resource_name` is `accounts/{a}/locations/{id}`; discovery stores `has_voice_of_merchant` and its reason and disables the REVIEWS config while a location is unverified; owner replies arrive embedded in reviews (`repliesEmbedded`) and are stored as `OWNER_REPLY` `<review name>/reply` with moderation state; `checkConnection` calls Account Management `accounts.get`; there are no INTERACTIONS configs. `ProviderCredentials` refreshes a token due within 5 minutes and retries once on `AUTH_EXPIRED`. Tests use WireMock with fixtures in `src/test/resources/google`.
+Google specifics (ADR 0006 Stage 2): `external_location_id` is `locations/{id}` and `external_resource_name` is `accounts/{a}/locations/{id}`; discovery stores `has_voice_of_merchant` and its reason and disables the REVIEWS config while a location is unverified; owner replies arrive embedded in reviews (`repliesEmbedded`) and are stored as `OWNER_REPLY` `<review name>/reply` with moderation state; `checkConnection` calls Account Management `accounts.get`; there are no INTERACTIONS configs. `ProviderCredentials` refreshes a token due within 5 minutes and retries once on `AUTH_EXPIRED`. Tests use WireMock with fixtures in `src/test/resources/google`.
 
-7. Tests run with `app.polling.enabled=false` and `app.mock.seed=false` (Surefire system properties); a test that needs them sets them explicitly.
+Replying to a review (ADR 0006 Stage 4, section 5) — the Replies card on `/status/`, API `/api/replies`:
+
+- **Draft:** `PUT /api/replies/reviews/{id}/draft` creates or edits the review's one open draft (`response_drafts`, `MANUAL`); the text is trimmed and must be 1–4096 bytes of UTF-8. Editing an approved draft sends it back to `DRAFT`.
+- **Approve:** `POST /api/replies/drafts/{id}/approve` (`DRAFT` → `APPROVED`, approver null until login). **Publish:** `POST /api/replies/drafts/{id}/publish` with the exact text the confirmation showed; anything else is refused. **Delete:** `POST /api/replies/reviews/{id}/delete-reply`, only for a reply this app published (a publication needs a draft). **Cancel:** `POST /api/replies/publications/{id}/cancel` stops a waiting retry.
+- `PublishPolicy` checks `app.replies.publish-mode` on every request and every attempt: `fake-only` allows the mock, and Google only while none of its URLs points at a Google host (`GoogleHosts.pointsAtGoogle`, scheme-blind, fails closed). The account must be active and the location verified.
+- A request inserts a `response_publications` row (`PUBLISH` or `DELETE`, `QUEUED`, idempotency key = its own ID) and attempts it at once. `ReplyStore.claim` (status `QUEUED` and due → `IN_PROGRESS`, `attempt_count + 1`) plus the one-in-flight-per-review index is the only guard. Success: publication `SUCCEEDED`, draft `PUBLISHED` (earlier ones `SUPERSEDED`), review `ANSWERED`, `OWNER_REPLY` interaction upserted under the provider's reply ID with its moderation state; a delete marks the reply removed and the review `UNANSWERED`. `TRANSIENT`/`RATE_LIMITED` go back to `QUEUED` (30 s doubling to 30 min, or `Retry-After`) until `app.replies.retry.max-attempts` (5); anything else ends `FAILED` with the provider's message, and `AUTH_EXPIRED` (after the usual refresh-and-retry once) also marks the account `REAUTH_REQUIRED`.
+- `ReplyRetryScheduler` (`app.replies.retry.*`) runs `ReplyService.runDue()`: attempts left `IN_PROGRESS` longer than `stale-after` (a restart) are queued again with the same key, then due publications are attempted.
+- Audit: `reply.draft_saved`, `reply.approved`, `reply.draft_discarded`, `reply.publish_requested` / `reply.delete_requested` (refusals too, with the reason), `reply.publish_cancelled` / `reply.delete_cancelled` as `anonymous (no login)`; outcomes `reply.published`, `reply.deleted`, `reply.publish_failed`, `reply.delete_failed` as `SYSTEM`.
+
+7. Tests run with `app.polling.enabled=false`, `app.mock.seed=false` and `app.replies.retry.enabled=false` (Surefire system properties); a test that needs them sets them explicitly.
 
 ### Add a scheduled job
 
