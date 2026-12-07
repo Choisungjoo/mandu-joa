@@ -29,4 +29,11 @@ class SyncControllerDisabledTest(@Autowired private val mvc: MockMvc) {
         mvc.get("/api/oauth/google/callback").andExpect { status { isNotFound() } }
         mvc.post("/api/oauth/accounts/${UUID.randomUUID()}/disconnect").andExpect { status { isNotFound() } }
     }
+
+    @Test
+    fun `the replies API does not exist when the status screen is off (ADR 0006, section 7)`() {
+        mvc.get("/api/replies").andExpect { status { isNotFound() } }
+        mvc.post("/api/replies/drafts/${UUID.randomUUID()}/publish").andExpect { status { isNotFound() } }
+        mvc.post("/api/replies/reviews/${UUID.randomUUID()}/delete-reply").andExpect { status { isNotFound() } }
+    }
 }

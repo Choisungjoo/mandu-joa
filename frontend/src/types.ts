@@ -171,3 +171,92 @@ export interface DatabaseStatus {
   sync: Sync | null;
   recentActivity: Activity[];
 }
+
+// Mirrors com.example.helloworld.application.replies.RepliesView (served by /api/replies, ADR 0006).
+
+export type DraftStatus = 'DRAFT' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'PUBLISHED' | 'SUPERSEDED' | 'DISCARDED';
+export type PublicationStatus = 'QUEUED' | 'IN_PROGRESS' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED';
+
+export interface Draft {
+  id: string;
+  organizationId: string;
+  reviewId: string;
+  body: string;
+  status: DraftStatus;
+  approvedAt: string | null;
+  updatedAt: string;
+}
+
+export interface Publication {
+  id: string;
+  organizationId: string;
+  draftId: string;
+  reviewId: string;
+  kind: 'PUBLISH' | 'DELETE';
+  status: PublicationStatus;
+  idempotencyKey: string;
+  attemptCount: number;
+  nextAttemptAt: string | null;
+  publishedBody: string | null;
+  externalReplyId: string | null;
+  publishedAt: string | null;
+  lastErrorCode: string | null;
+  lastErrorMessage: string | null;
+  createdAt: string;
+}
+
+export interface CurrentReply {
+  body: string | null;
+  at: string | null;
+  /** Google's moderation of the reply: PENDING, APPROVED or REJECTED. */
+  moderationState: string | null;
+  policyViolation: string | null;
+  removedAt: string | null;
+}
+
+export interface ReplyRow {
+  reviewId: string;
+  providerCode: string;
+  providerName: string;
+  locationName: string | null;
+  hasVoiceOfMerchant: boolean;
+  locationStatus: string;
+  accountStatus: string;
+  reviewerName: string | null;
+  reviewerAnonymous: boolean;
+  starRating: number | null;
+  comment: string | null;
+  contentPurged: boolean;
+  reviewCreatedAt: string | null;
+  reviewUpdatedAt: string | null;
+  replyStatus: 'ANSWERED' | 'UNANSWERED';
+  reply: CurrentReply | null;
+  draft: Draft | null;
+  latestPublication: Publication | null;
+  replyPublishedHere: boolean;
+}
+
+export interface ReviewReplyView {
+  review: ReplyRow;
+  publishBlockedReason: string | null;
+  canDeleteReply: boolean;
+}
+
+export interface PublicationRow {
+  publication: Publication;
+  providerCode: string;
+  locationName: string | null;
+  reviewerName: string | null;
+  starRating: number | null;
+}
+
+export type ReplyFilter = 'ALL' | 'UNANSWERED' | 'DRAFTS' | 'REJECTED';
+
+export interface Replies {
+  publishMode: string;
+  publishRefusals: Record<string, string>;
+  maxReplyBytes: number;
+  counts: { unanswered: number; openDrafts: number; approved: number; inFlight: number; failedLast7Days: number };
+  reviews: ReviewReplyView[];
+  recentPublications: PublicationRow[];
+}

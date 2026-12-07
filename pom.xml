@@ -185,12 +185,13 @@
                 <configuration>
                     <systemPropertyVariables>
                         <!--
-                          Tests run with the dev profile. Background polling and demo seeding would
-                          write to the test database at random moments, so they are off by default;
+                          Tests run with the dev profile. Background polling, demo seeding and the reply retry job
+                          would write to the test database at random moments, so they are off by default;
                           a test that needs them sets them in @SpringBootTest(properties), which wins.
                         -->
                         <app.polling.enabled>false</app.polling.enabled>
                         <app.mock.seed>false</app.mock.seed>
+                        <app.replies.retry.enabled>false</app.replies.retry.enabled>
                     </systemPropertyVariables>
                 </configuration>
             </plugin>

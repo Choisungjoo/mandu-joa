@@ -133,4 +133,13 @@ object GoogleHosts {
         return uri.scheme.equals("https", ignoreCase = true) &&
             (host == "googleapis.com" || host.endsWith(".googleapis.com") || host == "accounts.google.com")
     }
+
+    /**
+     * True when [url] may reach Google, whatever the scheme. Used by `fake-only` publishing, so it
+     * fails closed: a URL without a readable host counts as Google.
+     */
+    fun pointsAtGoogle(url: String): Boolean {
+        val host = runCatching { java.net.URI(url.trim()).host }.getOrNull()?.lowercase()?.trimEnd('.') ?: return true
+        return host == "google.com" || host.endsWith(".google.com") || host == "googleapis.com" || host.endsWith(".googleapis.com")
+    }
 }

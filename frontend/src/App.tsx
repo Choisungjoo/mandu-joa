@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Card } from './Card';
+import { RepliesCard } from './RepliesCard';
 import type { AccountRow, Activity, ConfigurationRow, Connections, DatabaseStatus, Health, Migrations, OAuthAttempt, Retention, Sync, TableStat } from './types';
 import { formatBytes, formatDate, formatNumber, formatRelative } from './format';
 
@@ -25,6 +27,8 @@ export function App() {
   const [refreshing, setRefreshing] = useState(false);
   const [autoRefresh, setAutoRefresh] = useState(readAutoRefresh);
   const [connections, setConnections] = useState<Connections | null>(null);
+  // Bumped after every load, so the Replies card refreshes with the rest of the page.
+  const [loads, setLoads] = useState(0);
 
   const load = useCallback(async () => {
     setRefreshing(true);
@@ -42,6 +46,7 @@ export function App() {
       setState({ kind: 'error', message: e instanceof Error ? e.message : String(e) });
     } finally {
       setRefreshing(false);
+      setLoads((n) => n + 1);
     }
   }, []);
 
@@ -104,6 +109,7 @@ export function App() {
 
           <div className="grid">
             {connections && <ConnectionsCard connections={connections} onChange={load} />}
+            {connections && <RepliesCard refreshKey={loads} onChange={load} />}
             <ConnectionCard status={status} />
             {status.migrations && <MigrationsCard migrations={status.migrations} />}
             <RetentionCard retention={status.retention} />
@@ -120,15 +126,6 @@ export function App() {
 function HealthBadge({ health }: { health: Health }) {
   const label = { OK: 'Healthy', WARNING: 'Needs attention', DOWN: 'Down' }[health];
   return <span className={`badge badge-${health.toLowerCase()}`}>{label}</span>;
-}
-
-function Card({ title, wide, children }: { title: string; wide?: boolean; children: ReactNode }) {
-  return (
-    <section className={`card${wide ? ' card-wide' : ''}`}>
-      <h2>{title}</h2>
-      {children}
-    </section>
-  );
 }
 
 function Stats({ items }: { items: [label: string, value: ReactNode][] }) {
