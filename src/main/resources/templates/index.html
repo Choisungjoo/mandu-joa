@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -39,7 +39,6 @@
     .screen:hover, .screen:focus-visible { border-color: #2864dc; outline: none; box-shadow: 0 0 0 3px rgba(40, 100, 220, .15); }
     .screen strong { display: block; color: #2864dc; font-size: 1.125rem; }
     .screen span { color: #526176; }
-    .none { margin-top: 32px; font-size: 1rem; }
   </style>
 </head>
 <body>
@@ -47,14 +46,16 @@
     <div class="tag">Reviews and replies</div>
     <h1>Mandujoa</h1>
     <p>Reviews from your business profiles, and replies that go out only after you approve them.</p>
-    <!-- Only the screens this environment serves (ScreenSwitches). -->
-    <nav class="screens" aria-label="Screens" th:if="${!screens.isEmpty()}">
-      <a class="screen" th:each="s : ${screens}" th:href="${s.path}">
-        <strong th:text="${s.label}">Screen</strong>
-        <span th:text="${s.description}">What it shows</span>
+    <nav class="screens" aria-label="Screens">
+      <a class="screen" href="/app/">
+        <strong>User screens</strong>
+        <span>Connections and Replies</span>
+      </a>
+      <a class="screen" href="/status/">
+        <strong>Status</strong>
+        <span>Database, jobs and recent activity, for operators</span>
       </a>
     </nav>
-    <p class="none" th:if="${screens.isEmpty()}">No screens are switched on in this environment.</p>
   </main>
 </body>
 </html>
