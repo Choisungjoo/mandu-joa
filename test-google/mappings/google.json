@@ -1,0 +1,161 @@
+{
+  "mappings": [
+    {
+      "name": "Consent page: only for the dev callback, as Google only accepts registered redirect URIs",
+      "priority": 1,
+      "request": {
+        "method": "GET",
+        "urlPath": "/o/oauth2/v2/auth",
+        "queryParameters": {
+          "redirect_uri": { "equalTo": "http://mandujoa.local/api/oauth/google/callback" },
+          "response_type": { "equalTo": "code" },
+          "state": { "matches": ".+" }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "text/html; charset=UTF-8", "Cache-Control": "no-store" },
+        "body": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Fake Google consent (test-google)</title>\n<style>\nbody { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #f6f8fb; color: #172033; font-family: system-ui, sans-serif; }\nmain { width: min(560px, calc(100% - 32px)); padding: 32px; border: 1px solid #e1e7f0; border-radius: 16px; background: #fff; }\n.fake { margin: 0 0 20px; padding: 10px 14px; border-radius: 10px; background: #fff4dc; color: #9a5b00; font-weight: 600; }\nh1 { margin: 0 0 12px; font-size: 1.4rem; }\np { line-height: 1.5; }\ncode { font-size: .85rem; word-break: break-all; }\n.actions { display: flex; gap: 12px; margin-top: 24px; }\n.actions a { padding: 9px 18px; border-radius: 8px; font-weight: 600; text-decoration: none; border: 1px solid #2864dc; }\n.allow { background: #2864dc; color: #fff; }\n.deny { color: #2864dc; }\n</style>\n</head>\n<body>\n<main>\n<p class=\"fake\">FAKE GOOGLE for development: this page comes from the test-google container (WireMock), not from Google. No real Google account is used.</p>\n<h1>Mandujoa wants to manage your Business Profile</h1>\n<p>Client <code>{{request.query.client_id}}</code> asks for <code>{{request.query.scope}}</code>.</p>\n<p>Allow connects the fake accounts <strong>Mandu Joa Seoul</strong> (location Mandu Joa Gangnam, 6 reviews) and <strong>Mandu Joa Group</strong>, served from the fixtures in <code>src/test/resources/google</code>.</p>\n<div class=\"actions\">\n<a class=\"allow\" href=\"http://mandujoa.local/api/oauth/google/callback?code=fake-authorization-code&amp;state={{urlEncode request.query.state}}\">Allow</a>\n<a class=\"deny\" href=\"http://mandujoa.local/api/oauth/google/callback?error=access_denied&amp;state={{urlEncode request.query.state}}\">Deny</a>\n</div>\n</main>\n</body>\n</html>\n",
+        "transformers": ["response-template"]
+      }
+    },
+    {
+      "name": "Consent page: any other redirect URI is refused, without echoing it",
+      "priority": 5,
+      "request": { "method": "GET", "urlPath": "/o/oauth2/v2/auth" },
+      "response": {
+        "status": 400,
+        "headers": { "Content-Type": "text/html; charset=UTF-8" },
+        "body": "<!doctype html><meta charset=\"utf-8\"><title>Error 400: redirect_uri_mismatch</title><p>Fake Google (test-google): only http://mandujoa.local/api/oauth/google/callback is registered.</p>\n"
+      }
+    },
+    {
+      "name": "Token: the fake authorization code with a PKCE verifier",
+      "priority": 1,
+      "request": {
+        "method": "POST",
+        "urlPath": "/token",
+        "bodyPatterns": [
+          { "contains": "grant_type=authorization_code" },
+          { "contains": "code=fake-authorization-code" },
+          { "matches": ".*code_verifier=[A-Za-z0-9._~-]{43,128}.*" }
+        ]
+      },
+      "response": { "status": 200, "headers": { "Content-Type": "application/json; charset=UTF-8" }, "bodyFileName": "oauth-token-exchange.json" }
+    },
+    {
+      "name": "Token: refresh",
+      "priority": 1,
+      "request": {
+        "method": "POST",
+        "urlPath": "/token",
+        "bodyPatterns": [ { "contains": "grant_type=refresh_token" }, { "contains": "refresh_token=" } ]
+      },
+      "response": { "status": 200, "headers": { "Content-Type": "application/json; charset=UTF-8" }, "bodyFileName": "oauth-token-refresh.json" }
+    },
+    {
+      "name": "Token: anything else is an invalid grant",
+      "priority": 5,
+      "request": { "method": "POST", "urlPath": "/token" },
+      "response": { "status": 400, "headers": { "Content-Type": "application/json; charset=UTF-8" }, "bodyFileName": "oauth-invalid-grant.json" }
+    },
+    {
+      "name": "Revoke",
+      "request": { "method": "POST", "urlPath": "/revoke" },
+      "response": { "status": 200, "headers": { "Content-Type": "application/json; charset=UTF-8" }, "body": "{}" }
+    },
+    {
+      "name": "Accounts, page 1",
+      "priority": 1,
+      "request": { "method": "GET", "urlPath": "/v1/accounts", "queryParameters": { "pageToken": { "absent": true } } },
+      "response": { "status": 200, "headers": { "Content-Type": "application/json; charset=UTF-8" }, "bodyFileName": "accounts-list-page1.json" }
+    },
+    {
+      "name": "Accounts, page 2",
+      "priority": 1,
+      "request": { "method": "GET", "urlPath": "/v1/accounts", "queryParameters": { "pageToken": { "equalTo": "acc-page-2" } } },
+      "response": { "status": 200, "headers": { "Content-Type": "application/json; charset=UTF-8" }, "bodyFileName": "accounts-list-page2.json" }
+    },
+    {
+      "name": "accounts.get (Test connection)",
+      "request": { "method": "GET", "urlPathPattern": "/v1/accounts/[0-9]+" },
+      "response": { "status": 200, "headers": { "Content-Type": "application/json; charset=UTF-8" }, "body": "{}" }
+    },
+    {
+      "name": "Locations of Mandu Joa Seoul, page 1",
+      "priority": 1,
+      "request": {
+        "method": "GET",
+        "urlPath": "/v1/accounts/108450000000000000001/locations",
+        "queryParameters": { "pageToken": { "absent": true } }
+      },
+      "response": { "status": 200, "headers": { "Content-Type": "application/json; charset=UTF-8" }, "bodyFileName": "locations-list-page1.json" }
+    },
+    {
+      "name": "Locations of Mandu Joa Seoul, page 2",
+      "priority": 1,
+      "request": {
+        "method": "GET",
+        "urlPath": "/v1/accounts/108450000000000000001/locations",
+        "queryParameters": { "pageToken": { "equalTo": "loc-page-2" } }
+      },
+      "response": { "status": 200, "headers": { "Content-Type": "application/json; charset=UTF-8" }, "bodyFileName": "locations-list-page2.json" }
+    },
+    {
+      "name": "Other accounts have no locations",
+      "priority": 5,
+      "request": { "method": "GET", "urlPathPattern": "/v1/accounts/[0-9]+/locations" },
+      "response": { "status": 200, "headers": { "Content-Type": "application/json; charset=UTF-8" }, "body": "{}" }
+    },
+    {
+      "name": "Voice of Merchant state of the unverified location",
+      "request": { "method": "GET", "urlPath": "/v1/locations/9002/VoiceOfMerchantState" },
+      "response": { "status": 200, "headers": { "Content-Type": "application/json; charset=UTF-8" }, "bodyFileName": "voice-of-merchant-state-9002.json" }
+    },
+    {
+      "name": "Reviews of Mandu Joa Gangnam, page 1",
+      "priority": 1,
+      "request": {
+        "method": "GET",
+        "urlPath": "/v4/accounts/108450000000000000001/locations/9001/reviews",
+        "queryParameters": { "pageToken": { "absent": true } }
+      },
+      "response": { "status": 200, "headers": { "Content-Type": "application/json; charset=UTF-8" }, "bodyFileName": "reviews-list-page1.json" }
+    },
+    {
+      "name": "Reviews of Mandu Joa Gangnam, page 2",
+      "priority": 1,
+      "request": {
+        "method": "GET",
+        "urlPath": "/v4/accounts/108450000000000000001/locations/9001/reviews",
+        "queryParameters": { "pageToken": { "equalTo": "rev-page-2" } }
+      },
+      "response": { "status": 200, "headers": { "Content-Type": "application/json; charset=UTF-8" }, "bodyFileName": "reviews-list-page2.json" }
+    },
+    {
+      "name": "Reply create or update: echoes the comment, awaiting moderation (update-reply-response.json, with the current time)",
+      "request": {
+        "method": "PUT",
+        "urlPathPattern": "/v4/accounts/[0-9]+/locations/[0-9]+/reviews/[^/]+/reply",
+        "bodyPatterns": [ { "matchesJsonPath": "$.comment" } ]
+      },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/json; charset=UTF-8" },
+        "body": "{\"comment\": {{{toJson (jsonPath request.body '$.comment')}}}, \"updateTime\": \"{{now}}\", \"reviewReplyState\": \"PENDING\"}",
+        "transformers": ["response-template"]
+      }
+    },
+    {
+      "name": "Reply delete",
+      "request": { "method": "DELETE", "urlPathPattern": "/v4/accounts/[0-9]+/locations/[0-9]+/reviews/[^/]+/reply" },
+      "response": { "status": 200, "headers": { "Content-Type": "application/json; charset=UTF-8" }, "bodyFileName": "delete-reply-response.json" }
+    },
+    {
+      "name": "Anything else: Google's 404 envelope",
+      "priority": 10,
+      "request": { "method": "ANY", "urlPattern": "/.*" },
+      "response": { "status": 404, "headers": { "Content-Type": "application/json; charset=UTF-8" }, "bodyFileName": "error-404.json" }
+    }
+  ]
+}
