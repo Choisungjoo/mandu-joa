@@ -1,7 +1,7 @@
 # Architecture
 
 - **Ticket:** 1 — "its extension points are documented"
-- **Describes:** `main` at `cfee29c` (after the `adr-0006` tag `3a5e9d1`, the rename to `mandujoa` and screen navigation), after ADR [0001](decisions/0001-kotlin-for-new-code.md)–[0005](decisions/0005-provider-interface-and-polling-engine.md) and Ticket 4 Stages 1–5 of ADR [0006](decisions/0006-google-business-profile-provider.md) (token storage, Google adapter, OAuth connection flow, reply flow, `test-google` dev demo) and the split into user screens (`/app/`) and the operator status screen (`/status/`)
+- **Describes:** `main` at `ed89fdd` (after the `adr-0006` tag `3a5e9d1`, the rename to `mandujoa` and screen navigation), after ADR [0001](decisions/0001-kotlin-for-new-code.md)–[0005](decisions/0005-provider-interface-and-polling-engine.md) and Ticket 4 Stages 1–5 of ADR [0006](decisions/0006-google-business-profile-provider.md) (token storage, Google adapter, OAuth connection flow, reply flow, `test-google` dev demo) and the split into user screens (`/app/`) and the operator status screen (`/status/`)
 - **See also:** [inspection.md](inspection.md) — the state before those ADRs; project rules in `CLAUDE.md` (local)
 
 ## 1. Runtime
@@ -145,10 +145,10 @@ Replying to a review (ADR 0006 Stage 4, section 5) — the Replies screen (`/app
 
 ### Add a screen
 
-- Server-rendered pages: Thymeleaf templates in `src/main/resources/templates`, returned by a controller in `api/` (today `/` from `HomeController`, the Mandujoa home page, which links the screens that are on).
+- Server-rendered pages: Thymeleaf templates in `src/main/resources/templates`, returned by a controller in `api/` (today `/` from `HomeController`, the Mandujoa home page, with fixed links to `/app/` and `/status/`).
 - React + TypeScript pages live in `frontend/`; Vite builds each page (`frontend/<page>/index.html`) into the jar at `/<page>/`, with shared code and styles in `/assets/`.
 - **User screens** (`frontend/app/`, `src/UserApp.tsx`): one address per screen, today `/app/connections` (`ConnectionsCard`) and `/app/replies` (`RepliesCard`). To add one: add it to `SCREENS` in `UserApp.tsx` and its path to `UserScreensController`, which forwards every screen address to `/app/index.html`. The screens and their APIs (`/api/sync`, `/api/oauth`, `/api/replies`) follow `app.ui.enabled`; they stay after public release, behind the login ticket.
-- **Navigation:** `ScreenSwitches` (`api/ui`) reads `app.ui.enabled` and `app.status.enabled` once. The home page, `GET /api/screens` (always on; an empty list in prod) and `SwitchedOffScreensFilter` use it, so a link shows exactly when its screen answers. Both React pages start with `TopBar` (Mandujoa → `/`, then User screens and Status); a new page adds its entry to `ScreenSwitches.available`.
+- **Navigation (dev convenience):** both React pages start with `TopBar` (`src/TopBar.tsx`): Mandujoa → `/`, then fixed links to User screens and Status. A link to a screen that is switched off answers 404; the staging landing page will be built separately.
 - **Operator status screen** (`frontend/status/`, `src/StatusApp.tsx`, `/status/`, `app.status.enabled`): database, migrations, retention, sync summary, recent activity and tables. It must be removed or put behind login before public release.
 
 ### Add a test
