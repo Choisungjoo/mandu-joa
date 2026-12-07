@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Card } from './Card';
-import { RepliesCard } from './RepliesCard';
-import type { AccountRow, Activity, ConfigurationRow, Connections, DatabaseStatus, Health, Migrations, OAuthAttempt, Retention, Sync, TableStat } from './types';
-import { formatBytes, formatDate, formatNumber, formatRelative } from './format';
+import type { Activity, DatabaseStatus, Health, Migrations, Retention, Sync, TableStat } from './types';
+import { formatBytes, formatDate, formatNumber, formatRelative, stateTone } from './format';
 
 const API_URL = '/api/status/database';
-const CONNECTIONS_URL = '/api/sync/connections';
 const REFRESH_MS = 15_000;
 const AUTO_REFRESH_KEY = 'dbStatus.autoRefresh';
 
@@ -22,31 +20,22 @@ function readAutoRefresh(): boolean {
   }
 }
 
-export function App() {
+export function StatusApp() {
   const [state, setState] = useState<LoadState>({ kind: 'loading' });
   const [refreshing, setRefreshing] = useState(false);
   const [autoRefresh, setAutoRefresh] = useState(readAutoRefresh);
-  const [connections, setConnections] = useState<Connections | null>(null);
-  // Bumped after every load, so the Replies card refreshes with the rest of the page.
-  const [loads, setLoads] = useState(0);
 
   const load = useCallback(async () => {
     setRefreshing(true);
     try {
-      const [res, conn] = await Promise.all([
-        fetch(API_URL, { headers: { Accept: 'application/json' }, cache: 'no-store' }),
-        // The sync API is off where the status screen is off; then the card is simply not shown.
-        fetch(CONNECTIONS_URL, { headers: { Accept: 'application/json' }, cache: 'no-store' }).catch(() => null),
-      ]);
+      const res = await fetch(API_URL, { headers: { Accept: 'application/json' }, cache: 'no-store' });
       // 503 still carries a status body describing the outage.
       if (!res.ok && res.status !== 503) throw new Error(`The app answered HTTP ${res.status}`);
       setState({ kind: 'ready', status: (await res.json()) as DatabaseStatus });
-      setConnections(conn && conn.ok ? ((await conn.json()) as Connections) : null);
     } catch (e) {
       setState({ kind: 'error', message: e instanceof Error ? e.message : String(e) });
     } finally {
       setRefreshing(false);
-      setLoads((n) => n + 1);
     }
   }, []);
 
@@ -71,10 +60,11 @@ export function App() {
     <main className="page">
       <header className="header">
         <div>
-          <div className="tag">Spring Boot + PostgreSQL</div>
+          <div className="tag">Mandujoa · operators</div>
           <h1>Database status</h1>
           <p className="muted">
             {status ? <>Checked {formatDate(status.checkedAt)}</> : 'Checking…'}
+            {' · '}Connections and Replies are on the <a href="/app/">user screens</a>.
           </p>
         </div>
         <div className="controls">
@@ -108,8 +98,6 @@ export function App() {
           )}
 
           <div className="grid">
-            {connections && <ConnectionsCard connections={connections} onChange={load} />}
-            {connections && <RepliesCard refreshKey={loads} onChange={load} />}
             <ConnectionCard status={status} />
             {status.migrations && <MigrationsCard migrations={status.migrations} />}
             <RetentionCard retention={status.retention} />
@@ -219,13 +207,6 @@ function MigrationsCard({ migrations: m }: { migrations: Migrations }) {
   );
 }
 
-function stateTone(state: string): 'ok' | 'warn' | 'bad' {
-  const s = state.toLowerCase();
-  if (s.includes('fail')) return 'bad';
-  if (s === 'success' || s === 'baseline') return 'ok';
-  return 'warn';
-}
-
 function RetentionCard({ retention: r }: { retention: Retention }) {
   // From the latest retention.* audit event, so it survives restarts (ADR 0004).
   const lastRun = r.lastRunResult === 'failed'
@@ -310,204 +291,6 @@ function SyncCard({ sync: s }: { sync: Sync }) {
       ) : (
         <p className="muted small">No sync errors recorded.</p>
       )}
-    </Card>
-  );
-}
-
-const RESOURCE_LABEL: Record<ConfigurationRow['resourceType'], string> = {
-  LOCATIONS: 'Locations',
-  REVIEWS: 'Reviews',
-  INTERACTIONS: 'Replies & comments',
-};
-
-const ACCOUNT_TONE: Record<string, 'ok' | 'warn' | 'bad'> = {
-  ACTIVE: 'ok', REAUTH_REQUIRED: 'bad', ERROR: 'bad', DISCONNECTED: 'warn',
-};
-
-function configState(c: ConfigurationRow): { label: string; tone: 'ok' | 'warn' | 'bad' | '' } {
-  if (c.running) return { label: 'Syncing…', tone: '' };
-  if (!c.enabled) return { label: 'Off', tone: 'warn' };
-  if (c.locationStatus && c.locationStatus !== 'ACTIVE') return { label: c.locationStatus.toLowerCase().replace(/_/g, ' '), tone: 'warn' };
-  if (c.consecutiveFailures > 0) return { label: `Failing (${c.consecutiveFailures})`, tone: 'bad' };
-  if (c.lastRunStatus === 'PARTIAL') return { label: 'Partial', tone: 'warn' };
-  if (!c.lastSuccessAt) return { label: 'Not synced yet', tone: '' };
-  return { label: 'OK', tone: 'ok' };
-}
-
-/** Sync now and Test connection (ADR 0005). Both are recorded in audit_events. */
-const GOOGLE = 'GOOGLE_BUSINESS_PROFILE';
-const GOOGLE_START_URL = '/api/oauth/google/start';
-const ATTEMPT_TONE: Record<OAuthAttempt['status'], 'ok' | 'warn' | 'bad'> = {
-  CONNECTED: 'ok', PENDING: 'warn', USED: 'warn', EXPIRED: 'warn', FAILED: 'bad',
-};
-
-/** The result the OAuth callback put in the URL (`?oauth=connected|failed`), shown once. */
-function oauthResultMessage(): string | null {
-  const params = new URLSearchParams(window.location.search);
-  const result = params.get('oauth');
-  if (!result) return null;
-  params.delete('oauth');
-  const query = params.toString();
-  window.history.replaceState(null, '', window.location.pathname + (query ? `?${query}` : '') + window.location.hash);
-  return result === 'connected' ? 'Google account connected. The first sync starts shortly.'
-    : 'Connecting the Google account failed; see Connection attempts below.';
-}
-
-function ConnectionsCard({ connections, onChange }: { connections: Connections; onChange: () => Promise<void> }) {
-  const [busy, setBusy] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(() => oauthResultMessage());
-
-  async function post(key: string, url: string, describe: (code: number, body: { status?: string; state?: string }) => string) {
-    setBusy(key);
-    setMessage(null);
-    try {
-      const res = await fetch(url, { method: 'POST', headers: { Accept: 'application/json' } });
-      const body = res.headers.get('content-type')?.includes('json') ? await res.json() : {};
-      setMessage(describe(res.status, body));
-    } catch (e) {
-      setMessage(`Request failed: ${e instanceof Error ? e.message : String(e)}`);
-    } finally {
-      setBusy(null);
-      await onChange();
-    }
-  }
-
-  const syncNow = (c: ConfigurationRow) =>
-    post(c.id, `/api/sync/configurations/${c.id}`, (code, body) =>
-      code === 202 ? `${RESOURCE_LABEL[c.resourceType]} sync started.`
-        : code === 409 ? (body.status === 'DISCONNECTED' ? 'The account is disconnected.' : 'Already syncing this connection.')
-          : `Could not start the sync (HTTP ${code}).`);
-
-  const testConnection = (accountId: string) =>
-    post(accountId, `/api/sync/accounts/${accountId}/check`, (code, body) =>
-      code === 200 ? `Connection check: ${(body.state ?? 'unknown').toLowerCase().replace(/_/g, ' ')}.`
-        : code === 409 ? 'The account is disconnected.' : `Could not check the connection (HTTP ${code}).`);
-
-  const disconnect = (a: AccountRow) => {
-    const sharing = connections.accounts.filter(({ account }) => account.status !== 'DISCONNECTED' && account.providerCode === a.providerCode).length;
-    const ok = window.confirm(
-      `Disconnect ${a.displayName ?? a.externalAccountId}?
-
-This revokes this app's access at ${a.providerName}, deletes the stored tokens, ` +
-      `and stops syncing every account that came from the same sign-in${sharing > 1 ? ' (possibly several accounts listed here)' : ''}. ` +
-      `Their synced content is purged by the retention job. You can connect again later.`);
-    if (!ok) return;
-    return post(`disconnect-${a.id}`, `/api/oauth/accounts/${a.id}/disconnect`, (code, body) =>
-      code === 200 ? ((body as { message?: string }).message ?? 'Disconnected.')
-        : code === 409 ? 'The account is already disconnected or has no OAuth grant.' : `Could not disconnect (HTTP ${code}).`);
-  };
-
-  return (
-    <Card title="Connections" wide>
-      {connections.googleConnectAvailable && (
-        <p>
-          <a className="button" href={GOOGLE_START_URL}>Connect Google account</a>{' '}
-          <span className="muted small">Opens Google's consent screen; you return here afterwards.</span>
-        </p>
-      )}
-      {message && <p className="small" role="status">{message}</p>}
-      {connections.accounts.length === 0 ? (
-        <p className="muted small">No connected accounts yet.</p>
-      ) : (
-        connections.accounts.map(({ account: a, configurations }) => (
-          <div key={a.id} className="connection">
-            <div className="connection-head">
-              <div>
-                <strong>{a.displayName ?? a.externalAccountId}</strong>{' '}
-                <span className="muted small">{a.providerName} · {a.organizationName}</span>
-              </div>
-              <div className="connection-actions">
-                <span className={`pill pill-${ACCOUNT_TONE[a.status] ?? 'warn'}`}>{a.status.toLowerCase().replace(/_/g, ' ')}</span>
-                <span className="muted small" title={formatDate(a.lastCheckedAt)}>
-                  checked {a.lastCheckedAt ? formatRelative(a.lastCheckedAt) : 'never'}
-                </span>
-                <button type="button" disabled={busy !== null} onClick={() => void testConnection(a.id)}>
-                  {busy === a.id ? 'Checking…' : 'Test connection'}
-                </button>
-                {a.providerCode === GOOGLE && a.status !== 'ACTIVE' && connections.googleConnectAvailable && (
-                  <a className="button" href={GOOGLE_START_URL}>Reconnect</a>
-                )}
-                {a.providerCode === GOOGLE && a.status !== 'DISCONNECTED' && (
-                  <button type="button" disabled={busy !== null} onClick={() => void disconnect(a)}>
-                    {busy === `disconnect-${a.id}` ? 'Disconnecting…' : 'Disconnect'}
-                  </button>
-                )}
-              </div>
-            </div>
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr><th>What</th><th>State</th><th>Last success</th><th>Next run</th><th>Every</th><th /></tr>
-                </thead>
-                <tbody>
-                  {configurations.map((c) => {
-                    const s = configState(c);
-                    return (
-                      <tr key={c.id}>
-                        <td>{RESOURCE_LABEL[c.resourceType]}{c.locationName ? <span className="muted"> · {c.locationName}</span> : null}</td>
-                        <td>
-                          <span className={`pill${s.tone ? ` pill-${s.tone}` : ''}`} title={c.lastError ?? undefined}>{s.label}</span>
-                        </td>
-                        <td title={formatDate(c.lastSuccessAt)}>{c.lastSuccessAt ? formatRelative(c.lastSuccessAt) : '—'}</td>
-                        <td title={formatDate(c.nextRunAt)}>{formatRelative(c.nextRunAt)}</td>
-                        <td>{Math.round(c.intervalSeconds / 60)} min</td>
-                        <td className="num">
-                          <button type="button" disabled={busy !== null || c.running || a.status === 'DISCONNECTED'} onClick={() => void syncNow(c)}>
-                            {busy === c.id ? 'Starting…' : 'Sync now'}
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        ))
-      )}
-      {connections.recentRuns.length > 0 && (
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr><th>Recent runs</th><th>Trigger</th><th>Result</th><th className="num">Fetched</th><th className="num">New</th><th className="num">Updated</th></tr>
-            </thead>
-            <tbody>
-              {connections.recentRuns.map((r) => (
-                <tr key={r.id}>
-                  <td title={formatDate(r.startedAt)}>
-                    {formatRelative(r.startedAt)} <span className="muted">· {r.resourceType.toLowerCase()}{r.locationName ? ` · ${r.locationName}` : ''}</span>
-                  </td>
-                  <td>{r.trigger.toLowerCase()}</td>
-                  <td><span className={`pill pill-${stateTone(r.status === 'SUCCEEDED' ? 'success' : r.status === 'FAILED' ? 'failed' : 'other')}`}>{r.status.toLowerCase()}</span></td>
-                  <td className="num">{formatNumber(r.fetched)}</td>
-                  <td className="num">{formatNumber(r.created)}</td>
-                  <td className="num">{formatNumber(r.updated)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {connections.oauthAttempts.length > 0 && (
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr><th>Connection attempts</th><th>Result</th><th className="num">Accounts</th><th>Error</th></tr>
-            </thead>
-            <tbody>
-              {connections.oauthAttempts.map((t) => (
-                <tr key={t.id}>
-                  <td title={formatDate(t.createdAt)}>{formatRelative(t.createdAt)} <span className="muted">· {t.providerCode.toLowerCase().replace(/_/g, ' ')}</span></td>
-                  <td><span className={`pill pill-${ATTEMPT_TONE[t.status]}`}>{t.status.toLowerCase()}</span></td>
-                  <td className="num">{t.accountsFound ?? '—'}</td>
-                  <td className="small">{t.errorMessage ? <span title={t.errorCode ?? undefined}>{t.errorMessage}</span> : '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      <p className="muted small">Connect, Disconnect, Sync now and Test connection are recorded in Recent activity. No login yet: this card is only on where the status screen is on.</p>
     </Card>
   );
 }

@@ -22,13 +22,13 @@ import org.springframework.web.bind.annotation.RestController
 import java.util.UUID
 
 /**
- * The Replies card's API (ADR 0006, sections 5 and 7). Without login it shares the status screen
- * switch `app.status.enabled`: on in dev, off by default in staging, refused in prod. Whether a reply
+ * The Replies screen's API (ADR 0006, sections 5 and 7). Without login it shares the user screens
+ * switch `app.ui.enabled`: on in dev, off by default in staging, refused in prod. Whether a reply
  * may actually be sent is decided per request by `app.replies.publish-mode`.
  */
 @RestController
 @RequestMapping("/api/replies")
-@ConditionalOnProperty(prefix = "app.status", name = ["enabled"], havingValue = "true", matchIfMissing = true)
+@ConditionalOnProperty(prefix = "app.ui", name = ["enabled"], havingValue = "true", matchIfMissing = true)
 class RepliesController(private val replies: ReplyService) {
 
     data class TextRequest(val text: String? = null)

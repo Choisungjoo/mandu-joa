@@ -21,6 +21,7 @@ class ProfileSafetyCheckTest {
 
     private val safe = arrayOf(
         "app.status.enabled" to "false",
+        "app.ui.enabled" to "false",
         "spring.datasource.url" to "jdbc:postgresql://db:5432/mandujoa",
         "spring.datasource.username" to "mandujoa",
         "spring.datasource.password" to "s3cret",
@@ -37,8 +38,8 @@ class ProfileSafetyCheckTest {
         )
 
     @Test
-    fun `dev allows the dev password and the status screen`() {
-        assertThat(problems("dev", "spring.datasource.password" to "noa", "app.status.enabled" to "true")).isEmpty()
+    fun `dev allows the dev password and both screens`() {
+        assertThat(problems("dev", "spring.datasource.password" to "noa", "app.status.enabled" to "true", "app.ui.enabled" to "true")).isEmpty()
     }
 
     @Test
@@ -55,13 +56,20 @@ class ProfileSafetyCheckTest {
     }
 
     @Test
+    fun `prod refuses the user screens, also when the setting is missing`() {
+        assertThat(problems("prod", *safe, "app.ui.enabled" to "true")).singleElement().asString().contains("app.ui.enabled")
+        val withoutUi = safe.filterNot { it.first == "app.ui.enabled" }.toTypedArray()
+        assertThat(problems("prod", *withoutUi)).singleElement().asString().contains("app.ui.enabled")
+    }
+
+    @Test
     fun `prod refuses mock providers`() {
         assertThat(problems("prod", *safe, "app.provider.mode" to "mock")).singleElement().asString().contains("mock")
     }
 
     @Test
-    fun `staging may switch the status screen on`() {
-        assertThat(problems("staging", *safe, "app.status.enabled" to "true")).isEmpty()
+    fun `staging may switch the status screen and the user screens on`() {
+        assertThat(problems("staging", *safe, "app.status.enabled" to "true", "app.ui.enabled" to "true")).isEmpty()
     }
 
     @Test

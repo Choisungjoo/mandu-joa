@@ -11,13 +11,15 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ResponseBody;
 
 /**
- * Database status screen (React app served from {@code /status/}) and the JSON
- * API it reads. Turn both off with {@code app.status.enabled=false}.
+ * Database status screen for operators (React app served from {@code /status/}) and
+ * the JSON API it reads. Turn both off with {@code app.status.enabled=false}. The user
+ * screens at {@code /app/} are separate ({@code UserScreensController}).
  *
  * <p>There is no authentication in this app yet, so anyone who can reach it can
  * read this. Put it behind auth before exposing the app publicly.
  */
-// TODO(before public release): remove the DB status screen (/status, /api/status/database, frontend/).
+// TODO(before public release): remove the DB status screen (/status, /api/status/database,
+// frontend/status/ and frontend/src/StatusApp.tsx). The user screens in frontend/ stay.
 @Controller
 @ConditionalOnProperty(prefix = "app.status", name = "enabled", havingValue = "true", matchIfMissing = true)
 public class DatabaseStatusController {

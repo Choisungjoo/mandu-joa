@@ -115,7 +115,7 @@ class OAuthFlowTest(
         assertThat(OAuthConnectService.challenge(row["code_verifier"] as String)).isEqualTo(challenge)
         assertThat(audits("oauth.connect_started", row["id"]!!)).isEqualTo(1)
 
-        assertThat(callback("state" to state, "code" to code)).isEqualTo("/status/?oauth=connected")
+        assertThat(callback("state" to state, "code" to code)).isEqualTo("/app/connections?oauth=connected")
 
         // The PKCE verifier went to Google with the code, and the row is now a record.
         server.verify(postRequestedFor(urlPathEqualTo("/token")).withRequestBody(containing("code_verifier=")))
@@ -146,7 +146,7 @@ class OAuthFlowTest(
     fun `a state works only once`() {
         val (state, _) = start()
         callback("state" to state, "code" to code)
-        assertThat(callback("state" to state, "code" to code)).isEqualTo("/status/?oauth=failed")
+        assertThat(callback("state" to state, "code" to code)).isEqualTo("/app/connections?oauth=failed")
         assertThat(attempt(state)["status"]).isEqualTo("CONNECTED") // the record of the first use stays
         server.verify(1, postRequestedFor(urlPathEqualTo("/token")))
     }
@@ -155,7 +155,7 @@ class OAuthFlowTest(
     fun `an expired state is refused without calling Google`() {
         val (state, _) = start()
         jdbc.update("UPDATE oauth_states SET expires_at = now() - interval '1 second' WHERE state_hash = ?", OAuthConnectService.hash(state))
-        assertThat(callback("state" to state, "code" to code)).isEqualTo("/status/?oauth=failed")
+        assertThat(callback("state" to state, "code" to code)).isEqualTo("/app/connections?oauth=failed")
         val row = attempt(state)
         assertThat(row["status"]).isEqualTo("EXPIRED")
         assertThat(row["code_verifier"]).isNull()
@@ -165,8 +165,8 @@ class OAuthFlowTest(
     @Test
     fun `an unknown or missing state is refused and audited`() {
         val before = jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE action = 'oauth.failed'", Int::class.java)!!
-        assertThat(callback("state" to "forged-${UUID.randomUUID()}", "code" to code)).isEqualTo("/status/?oauth=failed")
-        assertThat(callback("code" to code)).isEqualTo("/status/?oauth=failed")
+        assertThat(callback("state" to "forged-${UUID.randomUUID()}", "code" to code)).isEqualTo("/app/connections?oauth=failed")
+        assertThat(callback("code" to code)).isEqualTo("/app/connections?oauth=failed")
         assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_events WHERE action = 'oauth.failed'", Int::class.java)).isEqualTo(before + 2)
         server.verify(0, postRequestedFor(urlPathEqualTo("/token")))
     }
@@ -175,7 +175,7 @@ class OAuthFlowTest(
     fun `invalid_grant on the code exchange is recorded and shown on the Connections card`() {
         server.on(post(urlPathEqualTo("/token")).withRequestBody(containing("code=bad-code")), json("oauth-invalid-grant.json", 400))
         val (state, _) = start()
-        assertThat(callback("state" to state, "code" to "bad-code")).isEqualTo("/status/?oauth=failed")
+        assertThat(callback("state" to state, "code" to "bad-code")).isEqualTo("/app/connections?oauth=failed")
         val row = attempt(state)
         assertThat(row["status"]).isEqualTo("FAILED")
         assertThat(row["error_code"]).isEqualTo("invalid_grant")

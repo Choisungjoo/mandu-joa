@@ -16,7 +16,7 @@ class ProfilePropertiesTest {
         val shared = load("application.properties")
         assertThat(shared.getProperty("spring.profiles.default")).isEqualTo("dev")
         assertThat(shared.stringPropertyNames()).doesNotContain(
-            "spring.datasource.password", "app.status.enabled", "app.retention.enabled",
+            "spring.datasource.password", "app.status.enabled", "app.ui.enabled", "app.retention.enabled",
             "app.provider.mode", "app.mock.seed",
         )
     }
@@ -91,10 +91,11 @@ class ProfilePropertiesTest {
     }
 
     @Test
-    fun `dev keeps the local password and status screen and turns retention off`() {
+    fun `dev keeps the local password and both screens and turns retention off`() {
         val dev = load("application-dev.properties")
         assertThat(dev.getProperty("spring.datasource.password")).isEqualTo("noa")
         assertThat(dev.getProperty("app.status.enabled")).isEqualTo("true")
+        assertThat(dev.getProperty("app.ui.enabled")).isEqualTo("true")
         assertThat(dev.getProperty("app.retention.enabled")).isEqualTo("false")
         assertThat(dev.getProperty("logging.level.com.example.helloworld")).isEqualTo("DEBUG")
     }
@@ -105,6 +106,7 @@ class ProfilePropertiesTest {
             val props = load(name)
             assertThat(props.getProperty("spring.datasource.password")).`as`(name).isEqualTo("\${DB_PASSWORD}")
             assertThat(props.getProperty("app.status.enabled")).`as`(name).isEqualTo("false")
+            assertThat(props.getProperty("app.ui.enabled")).`as`(name).isEqualTo("false")
             assertThat(props.getProperty("app.retention.enabled")).`as`(name).isEqualTo("true")
             assertThat(props.getProperty("logging.level.com.example.helloworld")).`as`(name).isEqualTo("INFO")
         }

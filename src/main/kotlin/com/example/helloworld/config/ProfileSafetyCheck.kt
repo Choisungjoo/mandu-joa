@@ -33,9 +33,12 @@ class ProfileSafetyCheck : ApplicationListener<ApplicationEnvironmentPreparedEve
             val problems = mutableListOf<String>()
 
             if (prod) {
-                // The status controller treats a missing value as on, so this does too.
+                // The screen controllers treat a missing switch as on, so this does too.
                 if (env.getProperty("app.status.enabled", Boolean::class.java, true)) {
                     problems += "app.status.enabled must be false in prod (the status screen has no login)"
+                }
+                if (env.getProperty("app.ui.enabled", Boolean::class.java, true)) {
+                    problems += "app.ui.enabled must be false in prod (the user screens have no login yet)"
                 }
                 if (env.getProperty("app.provider.mode").equals("mock", ignoreCase = true)) {
                     problems += "app.provider.mode must not be mock in prod"

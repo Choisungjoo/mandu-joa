@@ -18,13 +18,13 @@ import org.springframework.web.bind.annotation.RestController
 import java.util.UUID
 
 /**
- * The Connections card's API (ADR 0005, section 3). It shares `app.status.enabled` with the
- * status screen: on in dev, off by default in staging, refused in prod by ProfileSafetyCheck,
- * because there is no login yet.
+ * The Connections screen's API (ADR 0005, section 3). It shares `app.ui.enabled` with the user
+ * screens: on in dev, off by default in staging, refused in prod by ProfileSafetyCheck, because
+ * there is no login yet.
  */
 @RestController
 @RequestMapping("/api/sync")
-@ConditionalOnProperty(prefix = "app.status", name = ["enabled"], havingValue = "true", matchIfMissing = true)
+@ConditionalOnProperty(prefix = "app.ui", name = ["enabled"], havingValue = "true", matchIfMissing = true)
 class SyncController(private val connections: ConnectionsService) {
 
     @GetMapping("/connections")

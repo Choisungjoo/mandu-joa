@@ -225,8 +225,9 @@
                 </executions>
             </plugin>
             <!--
-              Builds the React + TypeScript status screen in frontend/ into
-              target/classes/static/status, so it ships inside the jar at /status/.
+              Builds the React + TypeScript pages in frontend/ into target/classes/static,
+              so they ship inside the jar: the user screens at /app/ and the operator
+              status screen at /status/.
               Skip with -Dskip.npm -Dskip.installnodenpm (e.g. for backend-only builds).
             -->
             <plugin>
