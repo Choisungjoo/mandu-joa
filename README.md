@@ -42,12 +42,13 @@ Every accepted decision is an ADR in [`docs/decisions`](docs/decisions), and the
 | Deduplication | Unique keys on provider IDs plus `INSERT … ON CONFLICT` upserts | ✅ Done |
 | Retention | Daily purge of expired provider content and old operational data; every run recorded | ✅ Done |
 | Audit trail | Append-only `audit_events`; user actions and job outcomes | ✅ Done |
-| Status screen | DB health, migrations, tables, retention, sync, connections, recent activity | ✅ Done |
+| User screens | `/app/connections` (accounts, sync state, Connect Google) and `/app/replies` (draft, approve, publish), one address per screen | ✅ Done |
+| Status screen | Operators only: DB health, migrations, tables, retention, sync, recent activity | ✅ Done |
 | Layers and profiles | Layer-first packages checked by ArchUnit; `dev` / `staging` / `prod` with startup safety checks | ✅ Done |
 | Provider interface | Capability-based contract: connection check, discovery, reviews, interactions, replies | ✅ Done |
 | Mock provider | Generates and updates fake reviews; simulates rate limits, auth expiry and outages | ✅ Done |
 | Polling engine | 15-minute default, pagination, initial + incremental sync, backoff, no overlapping runs | ✅ Done |
-| Manual sync | "Sync now" and "Test connection" on the status screen, audited | ✅ Done |
+| Manual sync | "Sync now" and "Test connection" on the Connections screen, audited | ✅ Done |
 | Google Business Profile | OAuth 2.0, real discovery, review sync, owner replies | 🚧 Planned |
 | Review dashboard | Inbox, filters, draft editor, approval before publishing | 🚧 Planned |
 | Security | Login for the dashboard and APIs (today manual actions are recorded as `anonymous`) | 🚧 Planned |
@@ -136,13 +137,14 @@ config      usable from any layer
 | | `dev` (your PC) | `staging` (rehearsal server) | `prod` (customers) |
 |---|---|---|---|
 | Database password | `noa` | environment variable, required | environment variable, required |
-| Status screen and manual sync | on | off, can be switched on | off; switching on is refused |
+| Status screen (`/status/`) | on | off, can be switched on | off; switching on is refused |
+| User screens (`/app/`) and their APIs | on | off, can be switched on | off; switching on is refused |
 | Retention job | off | on | on |
 | Provider | mock | live | live (mock refused) |
 | Demo data | seeded | none | none |
 | Logs | DEBUG | INFO | INFO |
 
-`ProfileSafetyCheck` runs before anything connects to the database. Staging and production refuse to start with the dev password, without a database URL or user, or (in prod) with the status screen or the mock enabled.
+`ProfileSafetyCheck` runs before anything connects to the database. Staging and production refuse to start with the dev password, without a database URL or user, or (in prod) with the status screen, the user screens or the mock enabled.
 
 ### 6. Data model
 
@@ -175,7 +177,7 @@ Each record keeps the provider's own identifiers next to the normalized fields, 
 src/main/java   ┐  both compiled together; Kotlin and Java call each other
 src/main/kotlin ┘
   com/example/helloworld/
-    api/          status/ (status screen), sync/ (Sync now, Test connection)
+    api/          ui/ (user screens), status/ (status screen), sync/, oauth/, replies/
     application/  retention/, status/, sync/ (SyncEngine, PollingService, ProviderRegistry, DevDataSeeder)
     persistence/  audit/, integration/, organization/, review/ (ProviderRecordUpserter), sync/ (SyncStore)
     provider/     interfaces, models, ProviderException, mock/ (MockProvider, MockRemote)
@@ -186,7 +188,7 @@ src/main/resources/
     application.properties        shared settings
     application-{dev,staging,prod}.properties
 src/test/{java,kotlin}/           real PostgreSQL via Testcontainers, ArchUnit
-frontend/                         React + TypeScript status screen, built into the jar at /status/
+frontend/                         React + TypeScript: user screens (/app/) and status screen (/status/), built into the jar
 compose.yaml · Dockerfile · nginx/default.conf
 docs/decisions/                   ADR 0001 – 0005
 docs/architecture.md              how to add a provider, job, endpoint, table, setting, screen or test
@@ -213,7 +215,7 @@ To run the app you need Docker Desktop only. Java, Maven, Node and PostgreSQL ru
 
    Flyway creates the schema, the `dev` profile seeds a demo organization with a mock account, and the polling engine starts syncing on its own.
 
-3. Open **http://mandujoa.local/status/**. The Connections card shows the mock account, its locations and their sync runs. Press **Sync now** or **Test connection** and watch the result appear in Recent activity.
+3. Open **http://mandujoa.local/app/connections**. It shows the mock account, its locations and their sync runs; press **Sync now** or **Test connection**. **http://mandujoa.local/app/replies** drafts, approves and publishes replies. The operator screen **http://mandujoa.local/status/** shows the database, jobs and every action in Recent activity.
 
 Running the tests needs a JDK 17 and Docker (the tests start a real PostgreSQL through Testcontainers; `mvnw` downloads Maven and the build downloads Node):
 

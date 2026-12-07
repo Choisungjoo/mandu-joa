@@ -1,7 +1,7 @@
 # Architecture
 
 - **Ticket:** 1 — "its extension points are documented"
-- **Describes:** `main` at `04fd234`, after ADR [0001](decisions/0001-kotlin-for-new-code.md)–[0005](decisions/0005-provider-interface-and-polling-engine.md) and Ticket 4 Stages 1–4 of ADR [0006](decisions/0006-google-business-profile-provider.md) (token storage, Google adapter, OAuth connection flow, reply flow)
+- **Describes:** `main` at `43b3f9f`, after ADR [0001](decisions/0001-kotlin-for-new-code.md)–[0005](decisions/0005-provider-interface-and-polling-engine.md) and Ticket 4 Stages 1–4 of ADR [0006](decisions/0006-google-business-profile-provider.md) (token storage, Google adapter, OAuth connection flow, reply flow) and the split into user screens (`/app/`) and the operator status screen (`/status/`)
 - **See also:** [inspection.md](inspection.md) — the state before those ADRs; project rules in `CLAUDE.md` (local)
 
 ## 1. Runtime
@@ -45,6 +45,7 @@ config may be used by any layer
 | Database URL and user | in `application-dev.properties` | environment, required | environment, required |
 | Database password | `noa` | environment, required, must not be `noa` | environment, required, must not be `noa` |
 | Status screen (`app.status.enabled`) | on | off; `APP_STATUS_ENABLED=true` turns it on | off; turning it on is refused |
+| User screens and their APIs (`app.ui.enabled`) | on | off; `APP_UI_ENABLED=true` turns them on | off; turning them on is refused |
 | Retention job (`app.retention.enabled`) | off | on | on |
 | Log level (`com.example.helloworld`) | DEBUG | INFO | INFO |
 | Provider mode (`app.provider.mode`) | `mock` | `live` | `live` (`mock` refused) |
@@ -55,7 +56,7 @@ config may be used by any layer
 | Token encryption key (`TOKEN_ENCRYPTION_KEY`) | optional; unset → temporary key with a warning, tokens need re-authorization after restart | required | required |
 
 - `application.properties` holds shared settings and `spring.profiles.default=dev`. `compose.yaml` sets `SPRING_PROFILES_ACTIVE=dev`.
-- **`ProfileSafetyCheck`** (Kotlin, registered in `META-INF/spring.factories`) runs before any bean or database connection. In `staging`/`prod` it refuses a missing URL, user or password and the dev password. In `prod` it also refuses `app.status.enabled` true (including when missing) and `app.provider.mode=mock`.
+- **`ProfileSafetyCheck`** (Kotlin, registered in `META-INF/spring.factories`) runs before any bean or database connection. In `staging`/`prod` it refuses a missing URL, user or password and the dev password. In `prod` it also refuses `app.status.enabled` or `app.ui.enabled` true (including when missing) and `app.provider.mode=mock`.
 - ADR 0006 checks: in `staging`/`prod` `TOKEN_ENCRYPTION_KEY` must be base64 of exactly 32 bytes. With `app.google.enabled=true`, outside `dev` `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_REDIRECT_URI` are required, and in `prod` every `app.google.*` URL must be an https Google host (`GoogleHosts`). `app.replies.publish-mode=live` is refused in every profile; prod requires `disabled`.
 - **Feature switches default to ON when missing** (`@ConditionalOnProperty(..., matchIfMissing = true)`).
 - Environment variables:
@@ -97,12 +98,12 @@ The mock provider (`provider/mock`, `MOCK` row in V6) is the simplest example an
 3. Return plain data (`Page<T>`, `ProviderReview`, …) with stable non-blank external IDs and `updated` times; throw `ProviderException` with a category (`AUTH_EXPIRED`, `RATE_LIMITED`, `TRANSIENT`, `NOT_FOUND`, `PERMANENT`). `provider` must not use `persistence`; the engine maps and writes through `ProviderRecordUpserter`.
 4. `ProviderRegistry` fails startup on a duplicate code or a missing `LocationSource`, and after Flyway if the code has no `integration_providers` row.
 5. Credentials: store only a reference in `connected_accounts.credential_ref`; `CredentialStore` resolves it through `EncryptedCredentialStore`. OAuth tokens live AES-256-GCM encrypted in `oauth_credentials` (V8); `TokenService` refreshes them under a row lock so concurrent runs never refresh twice. An OAuth provider gets its access token through `OAuthTokenSource`.
-6. Nothing else changes: `SyncEngine` handles leases, paging, incremental sync, backoff and errors (`sync_runs`, `sync_errors`), and the Connections card on `/status/` shows it. `ReplyPublisher` is never called by the engine; only `ReplyService` calls it, for a draft a person approved and then confirmed (below).
-Connecting an OAuth account (ADR 0006 Stage 3, section 4 as amended): `GET /api/oauth/google/start` stores a hashed `state` and a PKCE verifier in `oauth_states` (V9; single use, 10 minutes) and redirects to the consent screen; `GET /api/oauth/google/callback` takes that row once, exchanges the code, discovers the accounts, stores the tokens encrypted and upserts `connected_accounts` with a `LOCATIONS` configuration, then returns to `/status/?oauth=connected|failed`. `POST /api/oauth/accounts/{id}/disconnect` revokes the grant and disconnects every account that shares it. Each attempt's result stays in `oauth_states` for 7 days and shows on the Connections card; `oauth.*` events go to `audit_events`. The endpoints follow `app.status.enabled`, and until the login ticket new connections belong to the demo organization.
+6. Nothing else changes: `SyncEngine` handles leases, paging, incremental sync, backoff and errors (`sync_runs`, `sync_errors`), and the Connections screen (`/app/connections`) shows it. `ReplyPublisher` is never called by the engine; only `ReplyService` calls it, for a draft a person approved and then confirmed (below).
+Connecting an OAuth account (ADR 0006 Stage 3, section 4 as amended): `GET /api/oauth/google/start` stores a hashed `state` and a PKCE verifier in `oauth_states` (V9; single use, 10 minutes) and redirects to the consent screen; `GET /api/oauth/google/callback` takes that row once, exchanges the code, discovers the accounts, stores the tokens encrypted and upserts `connected_accounts` with a `LOCATIONS` configuration, then returns to `/app/connections?oauth=connected|failed`. `POST /api/oauth/accounts/{id}/disconnect` revokes the grant and disconnects every account that shares it. Each attempt's result stays in `oauth_states` for 7 days and shows on the Connections screen; `oauth.*` events go to `audit_events`. The endpoints follow `app.ui.enabled`, and until the login ticket new connections belong to the demo organization.
 
 Google specifics (ADR 0006 Stage 2): `external_location_id` is `locations/{id}` and `external_resource_name` is `accounts/{a}/locations/{id}`; discovery stores `has_voice_of_merchant` and its reason and disables the REVIEWS config while a location is unverified; owner replies arrive embedded in reviews (`repliesEmbedded`) and are stored as `OWNER_REPLY` `<review name>/reply` with moderation state; `checkConnection` calls Account Management `accounts.get`; there are no INTERACTIONS configs. `ProviderCredentials` refreshes a token due within 5 minutes and retries once on `AUTH_EXPIRED`. Tests use WireMock with fixtures in `src/test/resources/google`.
 
-Replying to a review (ADR 0006 Stage 4, section 5) — the Replies card on `/status/`, API `/api/replies`:
+Replying to a review (ADR 0006 Stage 4, section 5) — the Replies screen (`/app/replies`), API `/api/replies`:
 
 - **Draft:** `PUT /api/replies/reviews/{id}/draft` creates or edits the review's one open draft (`response_drafts`, `MANUAL`); the text is trimmed and must be 1–4096 bytes of UTF-8. Editing an approved draft sends it back to `DRAFT`.
 - **Approve:** `POST /api/replies/drafts/{id}/approve` (`DRAFT` → `APPROVED`, approver null until login). **Publish:** `POST /api/replies/drafts/{id}/publish` with the exact text the confirmation showed; anything else is refused. **Delete:** `POST /api/replies/reviews/{id}/delete-reply`, only for a reply this app published (a publication needs a draft). **Cancel:** `POST /api/replies/publications/{id}/cancel` stops a waiting retry.
@@ -142,8 +143,10 @@ Replying to a review (ADR 0006 Stage 4, section 5) — the Replies card on `/sta
 
 ### Add a screen
 
-- Server-rendered pages: Thymeleaf templates in `src/main/resources/templates`, returned by a controller in `api/` (today `/` from `HelloController`).
-- The status screen is React + TypeScript in `frontend/`, built by Maven into the jar at `/status/`. It must be removed or put behind login before public release.
+- Server-rendered pages: Thymeleaf templates in `src/main/resources/templates`, returned by a controller in `api/` (today `/` from `HelloController`, the Mandujoa home page).
+- React + TypeScript pages live in `frontend/`; Vite builds each page (`frontend/<page>/index.html`) into the jar at `/<page>/`, with shared code and styles in `/assets/`.
+- **User screens** (`frontend/app/`, `src/UserApp.tsx`): one address per screen, today `/app/connections` (`ConnectionsCard`) and `/app/replies` (`RepliesCard`). To add one: add it to `SCREENS` in `UserApp.tsx` and its path to `UserScreensController`, which forwards every screen address to `/app/index.html`. The screens and their APIs (`/api/sync`, `/api/oauth`, `/api/replies`) follow `app.ui.enabled`; they stay after public release, behind the login ticket.
+- **Operator status screen** (`frontend/status/`, `src/StatusApp.tsx`, `/status/`, `app.status.enabled`): database, migrations, retention, sync summary, recent activity and tables. It must be removed or put behind login before public release.
 
 ### Add a test
 
