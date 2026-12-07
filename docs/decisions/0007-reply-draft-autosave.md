@@ -22,7 +22,7 @@ The Replies screen (ADR [0006](0006-google-business-profile-provider.md) §5) as
 | Tumblr | manual "Save as draft" | Drafts page | the help page says a missing draft cannot be recovered |
 | Grammarly | documents kept in the cloud without a save button | document list, version history | Undo for a few seconds; trash for 30 days |
 
-The lesson taken: save on the server automatically, never let an autosave destroy text, and make discarding explicit and undoable. Mandujoa differs from Gmail in one way that matters: a review has **one shared draft** (`uq_response_drafts_open_per_review`), and there is no login, so two windows (the same owner on a phone and a PC, or two staff) can edit the same draft.
+The lesson taken: save on the server automatically, never let an autosave destroy text, and make discarding an explicit action. Mandujoa differs from Gmail in one way that matters: a review has **one shared draft** (`uq_response_drafts_open_per_review`), and there is no login, so two windows (the same owner on a phone and a PC, or two staff) can edit the same draft.
 
 **What the code does today** (checked 2026-12-07):
 
@@ -64,14 +64,16 @@ The lesson taken: save on the server automatically, never let an autosave destro
 ### 3. Empty drafts, discarding and undo
 
 - **An empty text is a normal `DRAFT`.** Clearing the text to start again is not discarding. An empty draft is not counted or labelled as a draft in the list, and it cannot be published.
-- **Discard** is the only way to end a draft. It is explicit and soft: `DISCARDED` keeps the body. It needs no confirmation dialog; instead an **Undo** shows for 10 seconds.
-- **Restore:** `POST /api/replies/drafts/{draftId}/restore` moves `DISCARDED` back to `DRAFT`, status and body together. It is refused with `CONFLICT` when the review already has another open draft. Recorded as `reply.draft_restored`.
-- **Three kinds of undo:**
+- **Discard** is the only way to end a draft, and it acts at once: no confirmation dialog and no Undo (the owner's choice, 2026-12-08).
+  - It stays soft in the database: `DISCARDED` keeps the body in the history, but the screen offers no way back.
+  - Typing again starts a new draft.
+  - Discard sends `expectedVersion` like a save. A stale one is refused, so a window never discards text it has not seen.
+- **Undo:**
 
 | Mistake | Recovery | Now |
 |---|---|---|
 | text deleted while typing | the browser's undo in the `<textarea>` (§1 keeps it intact) | yes |
-| Discard pressed by mistake | Undo → restore | yes |
+| Discard pressed by mistake | none on screen (the body stays in the database as `DISCARDED`) | no, by the owner's choice |
 | text cleared, then the page left | a stored copy of the cleared text, or an edit history | no |
 
 ### 4. One publish confirmation (amends ADR 0006 §5)
@@ -98,7 +100,7 @@ Autosave would write an event every few seconds, so saves are recorded once per 
 
 - `reply.draft_saved` is recorded when a draft is created, and on the first save from an editor session other than the draft's last saving session. Its details carry `created`, `editorSession`, `bytes` and `overwrote`.
 - Later saves in the same session update only the row: body, `version` and `updated_at`.
-- Each of these is always recorded: `reply.draft_save_refused`, `reply.draft_discarded`, `reply.draft_restored`, `reply.approved`, and the publication events.
+- Each of these is always recorded: `reply.draft_save_refused`, `reply.draft_discarded`, `reply.approved`, and the publication events.
 
 ### 6. Data (V10)
 
@@ -125,7 +127,7 @@ These prove the decision as a whole. They run against PostgreSQL (Testcontainers
 1. **Autosave round trip:** create a draft, save edits with the right versions, and read back the latest text; a session's later saves add no audit events.
 2. **No silent overwrite:** a save with a stale version, and a second create for the same review, return `CONFLICT` and leave the stored body unchanged.
 3. **What is confirmed is what is sent:** a confirmation whose text or version differs from the stored draft is refused, with nothing approved or queued. A matching confirmation approves the draft, records `reply.approved`, and creates a publication whose body is exactly the confirmed text.
-4. **Empty and discarded drafts:** an empty draft saves but cannot be published, and discard followed by restore brings back the same body.
+4. **Empty and discarded drafts:** an empty draft saves but cannot be published. A discarded draft keeps its body and cannot be published, and the next save for that review starts a new draft.
 
 ## Alternatives considered
 
@@ -139,7 +141,7 @@ These prove the decision as a whole. They run against PostgreSQL (Testcontainers
 ## Consequences
 
 - At most about 2 seconds of typing are at risk when a page is left. Failed saves are shown, never silent.
-- The flow becomes: type → **Publish…** → confirm. Approve and Save draft disappear, and Discard gets an Undo.
+- The flow becomes: type → **Publish…** → confirm. Approve and Save draft disappear, and Discard acts at once. A Discard pressed by mistake cannot be undone on screen.
 - Two windows can no longer overwrite each other silently. The user who loses a race decides what to keep.
 - The audit trail shows editing sessions and every decision, not every autosave.
 - Draft text is kept without expiry, so a future account-deletion or withdrawal policy must cover drafts.
