@@ -25,8 +25,8 @@ import java.time.Instant
 import java.util.UUID
 
 /**
- * The reply flow with the mock provider and real PostgreSQL (ADR 0006, section 5): draft, approve,
- * publish, retry, delete, cancel, and every guard and audit record on the way.
+ * The reply flow with the mock provider and real PostgreSQL (ADR 0006, section 5, amended by ADR 0007):
+ * one press of Publish, retry, delete, cancel, and every guard and audit record on the way.
  */
 @SpringBootTest(properties = ["app.provider.mode=mock", "app.polling.enabled=false", "app.replies.retry.max-attempts=3"])
 @Import(PostgresTestConfiguration::class)
@@ -72,13 +72,6 @@ class ReplyServiceTest(
             """.trimIndent(),
             UUID::class.java, accountId, type, location,
         )!!
-
-        /** Saves and approves a draft; returns its ID. */
-        fun approved(review: UUID, text: String): UUID {
-            val draft = replies.saveDraft(review, text, request).draft!!.id
-            assertThat(replies.approve(draft, text, request).status).isEqualTo(DraftOutcome.Status.APPROVED)
-            return draft
-        }
     }
 
     private fun publication(id: UUID): Map<String, Any?> = jdbc.queryForMap(
@@ -89,6 +82,9 @@ class ReplyServiceTest(
         """.trimIndent(),
         id,
     )
+
+    private fun count(table: String, review: UUID): Int =
+        jdbc.queryForObject("SELECT count(*) FROM $table WHERE review_id = ?", Int::class.java, review)!!
 
     private fun draftStatus(id: UUID): String =
         jdbc.queryForObject("SELECT status FROM response_drafts WHERE id = ?", String::class.java, id)!!
@@ -117,16 +113,10 @@ class ReplyServiceTest(
     }
 
     @Test
-    fun `a draft is approved, then published once, and every step is recorded`() {
+    fun `one press of Publish records the exact text as an approved draft and publishes it once`() {
         val f = Fixture()
         val review = f.review(1)
-        val draft = replies.saveDraft(review, "  Thank you for visiting!  ", request)
-        assertThat(draft.status).isEqualTo(DraftOutcome.Status.SAVED)
-        assertThat(draft.draft!!.body).isEqualTo("Thank you for visiting!")
-        assertThat(draft.draft!!.status).isEqualTo("DRAFT")
-
-        assertThat(replies.approve(draft.draft!!.id, "Thank you for visiting!", request).draft!!.status).isEqualTo("APPROVED")
-        val outcome = replies.publish(draft.draft!!.id, "Thank you for visiting!", request)
+        val outcome = replies.publishText(review, "  Thank you for visiting!  ", request)
 
         assertThat(outcome.status).isEqualTo(PublishOutcome.Status.SUCCEEDED)
         val p = outcome.publication!!
@@ -135,7 +125,12 @@ class ReplyServiceTest(
         assertThat(publication(p.id)).containsEntry("status", "SUCCEEDED").containsEntry("attempt_count", 1)
             .containsEntry("published_body", "Thank you for visiting!")
         assertThat(publication(p.id)["external_reply_id"]).isEqualTo("${f.location}-rev-1-reply-1")
-        assertThat(draftStatus(draft.draft!!.id)).isEqualTo("PUBLISHED")
+        // The draft is the record of what the person sent: the same text, approved, then published (ADR 0007).
+        val draft = jdbc.queryForMap("SELECT body, source, status, approved_at FROM response_drafts WHERE id = ?", p.draftId)
+        assertThat(draft).containsEntry("body", "Thank you for visiting!").containsEntry("source", "MANUAL")
+            .containsEntry("status", "PUBLISHED")
+        assertThat(draft["approved_at"]).isNotNull()
+        assertThat(count("response_drafts", review)).isEqualTo(1)
         assertThat(replyStatus(review)).isEqualTo("ANSWERED")
         assertThat(ownerReplies(review).map { it["body"] }).containsExactly("Thank you for visiting!")
 
@@ -143,79 +138,46 @@ class ReplyServiceTest(
         engine.sync(f.config("INTERACTIONS"), SyncTrigger.MANUAL)
         assertThat(ownerReplies(review)).hasSize(1)
 
-        val trail = audits(draft.draft!!.id, p.id)
-        assertThat(trail.map { it["action"] }).containsExactly(
-            "reply.draft_saved", "reply.approved", "reply.publish_requested", "reply.published",
-        )
-        assertThat(trail.take(3)).allSatisfy {
+        val trail = audits(p.draftId, p.id)
+        assertThat(trail.map { it["action"] }).containsExactly("reply.approved", "reply.publish_requested", "reply.published")
+        assertThat(trail.take(2)).allSatisfy {
             assertThat(it["actor_type"]).isEqualTo("USER")
             assertThat(it["actor_label"]).isEqualTo(ConnectionsService.ANONYMOUS)
             assertThat(it["ip_address"]).isEqualTo("203.0.113.9")
         }
-        assertThat(trail[3]["actor_type"]).isEqualTo("SYSTEM")
-        assertThat(trail[1]["changes"] as String).contains(ConnectionsService.ANONYMOUS)
+        assertThat(trail[2]["actor_type"]).isEqualTo("SYSTEM")
+        assertThat(trail[0]["changes"] as String).contains(ConnectionsService.ANONYMOUS).containsPattern("\"via\":\\s*\"publish_button\"")
     }
 
     @Test
-    fun `nothing is sent without an approval and the exact confirmed text`() {
-        val f = Fixture()
-        val review = f.review(2)
-        val draft = replies.saveDraft(review, "Not approved yet", request).draft!!.id
-
-        val unapproved = replies.publish(draft, "Not approved yet", request)
-        assertThat(unapproved.status).isEqualTo(PublishOutcome.Status.CONFLICT)
-        assertThat(unapproved.message).contains("Approve")
-
-        replies.approve(draft, "Not approved yet", request)
-        assertThat(replies.publish(draft, "Something else", request).status).isEqualTo(PublishOutcome.Status.CONFLICT)
-        assertThat(replies.publish(draft, null, request).status).isEqualTo(PublishOutcome.Status.CONFLICT)
-
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM response_publications WHERE review_id = ?", Int::class.java, review)).isZero()
-        assertThat(replyStatus(review)).isEqualTo("UNANSWERED")
-        assertThat(audits(draft).map { it["action"] }.filter { it == "reply.publish_requested" }).hasSize(3)
-        assertThat(audits(draft).last()["changes"] as String).containsPattern("\"result\":\\s*\"refused\"")
-    }
-
-    @Test
-    fun `drafts must fit Google's 4096 bytes, counted in UTF-8`() {
+    fun `the text must be 1 to 4096 bytes of UTF-8, and nothing is stored otherwise`() {
         val f = Fixture()
         val review = f.review(1)
-        assertThat(replies.saveDraft(review, "   ", request).status).isEqualTo(DraftOutcome.Status.INVALID)
+        assertThat(replies.publishText(review, "   ", request).status).isEqualTo(PublishOutcome.Status.INVALID)
+        assertThat(replies.publishText(review, null, request).status).isEqualTo(PublishOutcome.Status.INVALID)
         // 1366 Korean characters are 4098 bytes; 1365 plus one ASCII character are exactly 4096.
-        val tooLong = replies.saveDraft(review, "만".repeat(1366), request)
-        assertThat(tooLong.status).isEqualTo(DraftOutcome.Status.INVALID)
+        val tooLong = replies.publishText(review, "만".repeat(1366), request)
+        assertThat(tooLong.status).isEqualTo(PublishOutcome.Status.INVALID)
         assertThat(tooLong.message).contains("4098 bytes")
-        assertThat(replies.saveDraft(review, "만".repeat(1365) + "!", request).status).isEqualTo(DraftOutcome.Status.SAVED)
-        assertThat(replies.saveDraft(UUID.randomUUID(), "text", request).status).isEqualTo(DraftOutcome.Status.NOT_FOUND)
-    }
+        assertThat(count("response_drafts", review)).isZero()
+        assertThat(count("response_publications", review)).isZero()
+        assertThat(audits(review).map { it["action"] }).containsOnly("reply.publish_requested").hasSize(3)
+        assertThat(audits(review).last()["changes"] as String).containsPattern("\"result\":\\s*\"refused\"")
 
-    @Test
-    fun `editing an approved draft withdraws the approval, and approval checks the text that was read`() {
-        val f = Fixture()
-        val review = f.review(1)
-        val draft = f.approved(review, "First text")
-
-        val edited = replies.saveDraft(review, "Second text", request)
-        assertThat(edited.draft!!.id).isEqualTo(draft)
-        assertThat(edited.draft!!.status).isEqualTo("DRAFT")
-        assertThat(edited.draft!!.approvedAt).isNull()
-        assertThat(audits(draft).last()["changes"] as String).containsPattern("\"approvalReset\":\\s*true")
-
-        assertThat(replies.approve(draft, "First text", request).status).isEqualTo(DraftOutcome.Status.CONFLICT)
-        assertThat(replies.approve(draft, "Second text", request).status).isEqualTo(DraftOutcome.Status.APPROVED)
-        assertThat(replies.approve(draft, "Second text", request).status).isEqualTo(DraftOutcome.Status.CONFLICT)
+        assertThat(replies.publishText(review, "만".repeat(1365) + "!", request).status).isEqualTo(PublishOutcome.Status.SUCCEEDED)
+        assertThat(replies.publishText(UUID.randomUUID(), "text", request).status).isEqualTo(PublishOutcome.Status.NOT_FOUND)
     }
 
     @Test
     fun `a temporary failure is retried by the job with the same key`() {
         val f = Fixture()
         val review = f.review(1)
-        val draft = f.approved(review, "Retried reply")
 
         mock.remote.failNext(Category.TRANSIENT)
-        val first = replies.publish(draft, "Retried reply", request)
+        val first = replies.publishText(review, "Retried reply", request)
         assertThat(first.status).isEqualTo(PublishOutcome.Status.RETRYING)
         val id = first.publication!!.id
+        val draft = first.publication!!.draftId
         assertThat(publication(id)).containsEntry("status", "QUEUED").containsEntry("attempt_count", 1)
             .containsEntry("last_error_code", "TRANSIENT HTTP 503")
         assertThat((publication(id)["next_attempt_at"] as java.sql.Timestamp).toInstant()).isAfter(Instant.now())
@@ -235,31 +197,47 @@ class ReplyServiceTest(
     }
 
     @Test
-    fun `retries stop at max attempts, and a new publish gets a new row and key`() {
+    fun `after a final failure a new publish supersedes the failed draft and gets a new row and key`() {
         val f = Fixture()
         val review = f.review(1)
-        val draft = f.approved(review, "Unlucky reply")
 
         mock.remote.failNext(Category.TRANSIENT, times = 3)
-        val id = replies.publish(draft, "Unlucky reply", request).publication!!.id
-        repeat(2) { makeDue(id); replies.runDue() }
-        assertThat(publication(id)).containsEntry("status", "FAILED").containsEntry("attempt_count", 3)
-        assertThat(draftStatus(draft)).isEqualTo("APPROVED")
-        assertThat(audits(id).last()["changes"] as String).containsPattern("\"willRetry\":\\s*false")
+        val failed = replies.publishText(review, "Unlucky reply", request).publication!!
+        repeat(2) { makeDue(failed.id); replies.runDue() }
+        assertThat(publication(failed.id)).containsEntry("status", "FAILED").containsEntry("attempt_count", 3)
+        assertThat(draftStatus(failed.draftId)).isEqualTo("APPROVED")
+        assertThat(audits(failed.id).last()["changes"] as String).containsPattern("\"willRetry\":\\s*false")
 
-        val again = replies.publish(draft, "Unlucky reply", request)
+        val again = replies.publishText(review, "Unlucky reply", request)
         assertThat(again.status).isEqualTo(PublishOutcome.Status.SUCCEEDED)
-        assertThat(again.publication!!.id).isNotEqualTo(id)
+        assertThat(again.publication!!.id).isNotEqualTo(failed.id)
         assertThat(again.publication!!.idempotencyKey).isEqualTo(again.publication!!.id.toString())
+        assertThat(draftStatus(failed.draftId)).isEqualTo("SUPERSEDED")
+        assertThat(draftStatus(again.publication!!.draftId)).isEqualTo("PUBLISHED")
+    }
+
+    @Test
+    fun `an open draft left by the old screen is superseded by the next publish`() {
+        val f = Fixture()
+        val review = f.review(2)
+        val old = UUID.randomUUID()
+        jdbc.update(
+            "INSERT INTO response_drafts (id, organization_id, review_id, body) SELECT ?, organization_id, id, 'Old draft' FROM reviews WHERE id = ?",
+            old, review,
+        )
+
+        val outcome = replies.publishText(review, "New reply", request)
+        assertThat(outcome.status).isEqualTo(PublishOutcome.Status.SUCCEEDED)
+        assertThat(draftStatus(old)).isEqualTo("SUPERSEDED")
+        assertThat(publication(outcome.publication!!.id)["published_body"]).isEqualTo("New reply")
     }
 
     @Test
     fun `a permanent failure is stored with the provider's message and not retried`() {
         val f = Fixture()
-        val draft = f.approved(f.review(1), "Refused reply")
         mock.remote.failNext(Category.PERMANENT)
 
-        val outcome = replies.publish(draft, "Refused reply", request)
+        val outcome = replies.publishText(f.review(1), "Refused reply", request)
         assertThat(outcome.status).isEqualTo(PublishOutcome.Status.FAILED)
         assertThat(outcome.message).isEqualTo("Mock bad request")
         assertThat(publication(outcome.publication!!.id)).containsEntry("status", "FAILED")
@@ -270,16 +248,17 @@ class ReplyServiceTest(
     @Test
     fun `an expired authorization fails the publication and asks for reconnection`() {
         val f = Fixture()
-        val draft = f.approved(f.review(1), "Reply")
+        val review = f.review(1)
         mock.remote.failNext(Category.AUTH_EXPIRED)
 
-        assertThat(replies.publish(draft, "Reply", request).status).isEqualTo(PublishOutcome.Status.FAILED)
+        assertThat(replies.publishText(review, "Reply", request).status).isEqualTo(PublishOutcome.Status.FAILED)
         assertThat(jdbc.queryForObject("SELECT status FROM connected_accounts WHERE id = ?", String::class.java, f.accountId))
             .isEqualTo("REAUTH_REQUIRED")
-        // Further requests are refused before anything is sent.
-        val second = replies.publish(draft, "Reply", request)
+        // Further requests are refused before anything is stored or sent.
+        val second = replies.publishText(review, "Reply", request)
         assertThat(second.status).isEqualTo(PublishOutcome.Status.REFUSED)
         assertThat(second.message).contains("reconnected")
+        assertThat(count("response_publications", review)).isEqualTo(1)
         mock.remote.restoreAuth(f.externalAccountId)
     }
 
@@ -287,10 +266,10 @@ class ReplyServiceTest(
     fun `a newer reply supersedes the published one, and deleting removes it`() {
         val f = Fixture()
         val review = f.review(1)
-        val first = f.approved(review, "First reply")
-        replies.publish(first, "First reply", request)
-        val second = f.approved(review, "Second reply")
-        assertThat(replies.publish(second, "Second reply", request).status).isEqualTo(PublishOutcome.Status.SUCCEEDED)
+        val first = replies.publishText(review, "First reply", request).publication!!.draftId
+        val secondOutcome = replies.publishText(review, "Second reply", request)
+        assertThat(secondOutcome.status).isEqualTo(PublishOutcome.Status.SUCCEEDED)
+        val second = secondOutcome.publication!!.draftId
         assertThat(draftStatus(first)).isEqualTo("SUPERSEDED")
         assertThat(draftStatus(second)).isEqualTo("PUBLISHED")
 
@@ -325,13 +304,16 @@ class ReplyServiceTest(
     fun `one reply action per review at a time, and a waiting retry can be cancelled`() {
         val f = Fixture()
         val review = f.review(1)
-        val draft = f.approved(review, "Queued reply")
         mock.remote.failNext(Category.RATE_LIMITED, retryAfter = Duration.ofMinutes(10))
-        val queued = replies.publish(draft, "Queued reply", request).publication!!
+        val queued = replies.publishText(review, "Queued reply", request).publication!!
         assertThat(queued.nextAttemptAt).isAfter(Instant.now().plus(Duration.ofMinutes(9)))
 
-        assertThat(replies.saveDraft(review, "Changed meanwhile", request).status).isEqualTo(DraftOutcome.Status.CONFLICT)
-        assertThat(replies.discard(draft, request).status).isEqualTo(DraftOutcome.Status.CONFLICT)
+        // A second press while one is queued stores nothing.
+        val second = replies.publishText(review, "Changed meanwhile", request)
+        assertThat(second.status).isEqualTo(PublishOutcome.Status.CONFLICT)
+        assertThat(count("response_publications", review)).isEqualTo(1)
+        assertThat(count("response_drafts", review)).isEqualTo(1)
+        assertThat(draftStatus(queued.draftId)).isEqualTo("APPROVED")
         assertThat(replies.attempt(queued.id).status).isEqualTo(PublishOutcome.Status.CONFLICT) // not due
 
         val cancelled = replies.cancel(queued.id, request)
@@ -339,16 +321,15 @@ class ReplyServiceTest(
         assertThat(replies.cancel(queued.id, request).status).isEqualTo(PublishOutcome.Status.CONFLICT)
         assertThat(audits(queued.id).map { it["action"] }).contains("reply.publish_cancelled")
 
-        assertThat(replies.publish(draft, "Queued reply", request).status).isEqualTo(PublishOutcome.Status.SUCCEEDED)
+        assertThat(replies.publishText(review, "Queued reply", request).status).isEqualTo(PublishOutcome.Status.SUCCEEDED)
+        assertThat(draftStatus(queued.draftId)).isEqualTo("SUPERSEDED")
     }
 
     @Test
     fun `an attempt cut off by a restart is queued again and finished by the job`() {
         val f = Fixture()
-        val review = f.review(1)
-        val draft = f.approved(review, "Interrupted reply")
         mock.remote.failNext(Category.TRANSIENT)
-        val id = replies.publish(draft, "Interrupted reply", request).publication!!.id
+        val id = replies.publishText(f.review(1), "Interrupted reply", request).publication!!.id
         // As if the app died during the second attempt, ten minutes ago.
         jdbc.update(
             "UPDATE response_publications SET status = 'IN_PROGRESS', attempt_count = 2, updated_at = now() - interval '10 minutes' WHERE id = ?",
@@ -362,16 +343,14 @@ class ReplyServiceTest(
     }
 
     @Test
-    fun `the card lists reviews with drafts, replies and the latest publication`() {
+    fun `the card lists reviews with replies and the latest publication`() {
         val f = Fixture()
-        val draft = f.approved(f.review(1), "Listed reply")
         mock.remote.failNext(Category.PERMANENT)
-        replies.publish(draft, "Listed reply", request)
+        replies.publishText(f.review(1), "Listed reply", request)
 
         // Other tests share the database: list everything rather than the card's usual 30.
-        val view = replies.replies(ReplyFilter.DRAFTS, limit = 100_000)
+        val view = replies.replies(ReplyFilter.ALL, limit = 100_000)
         val row = view.reviews.single { it.review.reviewId == f.review(1) }
-        assertThat(row.review.draft!!.status).isEqualTo("APPROVED")
         assertThat(row.review.latestPublication!!.status).isEqualTo("FAILED")
         assertThat(row.review.latestPublication!!.lastErrorMessage).isEqualTo("Mock bad request")
         assertThat(row.publishBlockedReason).isNull()
@@ -379,10 +358,11 @@ class ReplyServiceTest(
         assertThat(view.publishMode).isEqualTo("fake-only")
         assertThat(view.recentPublications.map { it.publication.id }).contains(row.review.latestPublication!!.id)
 
-        val answered = replies.replies(ReplyFilter.ALL, limit = 100_000).reviews.single { it.review.reviewId == f.review(3) }
+        val answered = view.reviews.single { it.review.reviewId == f.review(3) }
         assertThat(answered.review.reply!!.body).isNotBlank()
         assertThat(answered.canDeleteReply).isFalse() // not published from this app
         assertThat(replies.replies(ReplyFilter.UNANSWERED, limit = 100_000).reviews.map { it.review.reviewId })
             .contains(f.review(2)).doesNotContain(f.review(3))
+        assertThat(ReplyFilter.parse("drafts")).isNull()
     }
 }

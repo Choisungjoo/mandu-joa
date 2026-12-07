@@ -30,8 +30,6 @@ import java.util.UUID
 enum class ReplyFilter(internal val store: ReplyStore.Filter) {
     ALL(ReplyStore.Filter.ALL),
     UNANSWERED(ReplyStore.Filter.UNANSWERED),
-    /** Reviews with an open (unpublished) draft. */
-    DRAFTS(ReplyStore.Filter.DRAFTS),
     /** Reviews whose current reply the provider rejected in moderation (Google `REJECTED`). */
     REJECTED(ReplyStore.Filter.REJECTED);
 
@@ -59,10 +57,6 @@ data class ReviewReplyView(
     val canDeleteReply: Boolean,
 )
 
-data class DraftOutcome(val status: Status, val draft: ReplyStore.Draft? = null, val message: String? = null) {
-    enum class Status { SAVED, APPROVED, DISCARDED, INVALID, NOT_FOUND, CONFLICT }
-}
-
 data class PublishOutcome(val status: Status, val publication: Publication? = null, val message: String? = null) {
     enum class Status {
         /** The provider accepted the reply (or its deletion). */
@@ -74,16 +68,18 @@ data class PublishOutcome(val status: Status, val publication: Publication? = nu
         CANCELLED,
         /** Not allowed now (publish mode, account or location state); nothing was sent. */
         REFUSED,
+        /** The text is empty or longer than the provider allows; nothing was stored. */
+        INVALID,
         NOT_FOUND,
-        /** The draft or publication is not in a state that allows this. */
+        /** Another reply action is in progress, or the publication is not in a state that allows this. */
         CONFLICT,
     }
 }
 
 /**
- * The reply flow (ADR 0006, section 5): draft → approve → publish, and delete, each a separate
- * explicit action of a person; the publish and delete requests come only from the confirmation the
- * Replies card shows. Every action is audited as `anonymous (no login)` until the login ticket, and
+ * The reply flow (ADR 0006, section 5, amended by ADR 0007): a person presses Publish next to the
+ * exact text, which is recorded as an approved draft and queued in one step; Delete reply asks for a
+ * confirmation first. Every action is audited as `anonymous (no login)` until the login ticket, and
  * every outcome, failures included, is stored on the publication and audited by the system.
  *
  * A publication is attempted at once; a temporary failure (`TRANSIENT`, `RATE_LIMITED`) queues it
@@ -126,102 +122,41 @@ class ReplyService(
         )
     }
 
-    // --- Drafts ---------------------------------------------------------------------------
-
-    /** Creates the review's draft, or edits its open one; edited approved text needs a new approval. */
-    fun saveDraft(reviewId: UUID, text: String?, request: RequestInfo): DraftOutcome {
-        val body = text?.trim().orEmpty()
-        val target = store.reviewTarget(reviewId) ?: return DraftOutcome(DraftOutcome.Status.NOT_FOUND, message = "Review not found")
-        invalidReason(body)?.let { return DraftOutcome(DraftOutcome.Status.INVALID, message = it) }
-
-        val open = store.openDraft(reviewId)
-        if (open != null && store.inFlight(reviewId)?.draftId == open.id) {
-            return DraftOutcome(DraftOutcome.Status.CONFLICT, open, "This draft is being published; wait for the result or cancel the retry first")
-        }
-        val (draftId, created, approvalReset) = try {
-            tx.execute {
-                when {
-                    open == null -> UUID.randomUUID().also { store.insertDraft(it, target.organizationId, reviewId, body) }
-                        .let { Triple(it, true, false) }
-                    open.body == body -> Triple(open.id, false, false)
-                    store.updateDraftBody(open.id, body) -> Triple(open.id, false, open.status == APPROVED)
-                    else -> null
-                }
-            }
-        } catch (e: DuplicateKeyException) {
-            null
-        } ?: return DraftOutcome(DraftOutcome.Status.CONFLICT, store.openDraft(reviewId), "The draft changed meanwhile; reload and try again")
-
-        audit(
-            target.organizationId, "reply.draft_saved", DRAFT, draftId,
-            mapOf("reviewId" to reviewId, "bytes" to bytes(body), "created" to created, "approvalReset" to approvalReset,
-                "unchanged" to (open?.body == body)),
-            request,
-        )
-        return DraftOutcome(DraftOutcome.Status.SAVED, store.draft(draftId))
-    }
-
-    /**
-     * DRAFT → APPROVED, the first of the two explicit actions. [expectedText], when given, must be the
-     * text the person saw, so a change made meanwhile is never approved unseen.
-     */
-    fun approve(draftId: UUID, expectedText: String?, request: RequestInfo): DraftOutcome {
-        val draft = store.draft(draftId) ?: return DraftOutcome(DraftOutcome.Status.NOT_FOUND, message = "Draft not found")
-        if (expectedText != null && expectedText.trim() != draft.body) {
-            return DraftOutcome(DraftOutcome.Status.CONFLICT, draft, "The draft changed since you read it; review it again")
-        }
-        if (tx.execute { store.approveDraft(draftId, Instant.now()) } != true) {
-            return DraftOutcome(DraftOutcome.Status.CONFLICT, draft, "Only a draft can be approved; this one is ${draft.status.lowercase()}")
-        }
-        audit(draft.organizationId, "reply.approved", DRAFT, draftId,
-            mapOf("reviewId" to draft.reviewId, "approvedBy" to ConnectionsService.ANONYMOUS), request)
-        return DraftOutcome(DraftOutcome.Status.APPROVED, store.draft(draftId))
-    }
-
-    fun discard(draftId: UUID, request: RequestInfo): DraftOutcome {
-        val draft = store.draft(draftId) ?: return DraftOutcome(DraftOutcome.Status.NOT_FOUND, message = "Draft not found")
-        if (store.inFlight(draft.reviewId)?.draftId == draftId) {
-            return DraftOutcome(DraftOutcome.Status.CONFLICT, draft, "This draft is being published; cancel the retry first")
-        }
-        if (tx.execute { store.discardDraft(draftId) } != true) {
-            return DraftOutcome(DraftOutcome.Status.CONFLICT, draft, "Only an unpublished draft can be discarded; this one is ${draft.status.lowercase()}")
-        }
-        audit(draft.organizationId, "reply.draft_discarded", DRAFT, draftId, mapOf("reviewId" to draft.reviewId), request)
-        return DraftOutcome(DraftOutcome.Status.DISCARDED, store.draft(draftId))
-    }
-
     // --- Publish, delete, cancel ------------------------------------------------------------
 
     /**
-     * Publishes an approved draft, the second explicit action. [confirmedText] is the exact text the
-     * confirmation showed; anything else is refused, so what was confirmed is what is sent.
+     * Publishes [text] to the review (ADR 0007): the one explicit action is pressing Publish next to
+     * the text. In one transaction the text becomes an approved draft (any open draft of the review is
+     * superseded) and a queued publication with the same body; the first attempt runs at once.
      */
-    fun publish(draftId: UUID, confirmedText: String?, request: RequestInfo): PublishOutcome {
-        val draft = store.draft(draftId) ?: return PublishOutcome(PublishOutcome.Status.NOT_FOUND, message = "Draft not found")
-        val target = store.reviewTarget(draft.reviewId) ?: return PublishOutcome(PublishOutcome.Status.NOT_FOUND, message = "Review not found")
+    fun publishText(reviewId: UUID, text: String?, request: RequestInfo): PublishOutcome {
+        val target = store.reviewTarget(reviewId) ?: return PublishOutcome(PublishOutcome.Status.NOT_FOUND, message = "Review not found")
+        val body = text?.trim().orEmpty()
         val refuse = { status: PublishOutcome.Status, reason: String ->
-            audit(target.organizationId, "reply.publish_requested", DRAFT, draftId,
-                mapOf("reviewId" to target.reviewId, "provider" to target.providerCode, "result" to "refused", "reason" to reason), request)
+            audit(target.organizationId, "reply.publish_requested", REVIEW, reviewId,
+                mapOf("provider" to target.providerCode, "bytes" to bytes(body), "result" to "refused", "reason" to reason), request)
             PublishOutcome(status, message = reason)
         }
-        if (draft.status != APPROVED) {
-            return refuse(PublishOutcome.Status.CONFLICT,
-                if (draft.status == "DRAFT") "Approve the draft before publishing it" else "This draft is ${draft.status.lowercase()}, not approved")
-        }
-        if (confirmedText == null || confirmedText.trim() != draft.body) {
-            return refuse(PublishOutcome.Status.CONFLICT, "The confirmed text is not the approved draft; review it again")
-        }
+        invalidReason(body)?.let { return refuse(PublishOutcome.Status.INVALID, it) }
         refusal(target)?.let { return refuse(PublishOutcome.Status.REFUSED, it) }
+        if (store.inFlight(reviewId) != null) return refuse(PublishOutcome.Status.CONFLICT, IN_PROGRESS_MESSAGE)
 
+        val draftId = UUID.randomUUID()
         val id = UUID.randomUUID()
         try {
-            tx.executeWithoutResult { store.insertPublication(id, target.organizationId, draftId, target.reviewId, PUBLISH, draft.body) }
+            tx.executeWithoutResult {
+                store.supersedeOpenDrafts(reviewId)
+                store.insertApprovedDraft(draftId, target.organizationId, reviewId, body, Instant.now())
+                store.insertPublication(id, target.organizationId, draftId, reviewId, PUBLISH, body)
+            }
         } catch (e: DuplicateKeyException) {
-            return refuse(PublishOutcome.Status.CONFLICT, "Another reply action for this review is still in progress")
+            return refuse(PublishOutcome.Status.CONFLICT, IN_PROGRESS_MESSAGE)
         }
+        audit(target.organizationId, "reply.approved", DRAFT, draftId,
+            mapOf("reviewId" to reviewId, "via" to "publish_button", "approvedBy" to ConnectionsService.ANONYMOUS), request)
         audit(target.organizationId, "reply.publish_requested", PUBLICATION, id,
-            mapOf("draftId" to draftId, "reviewId" to target.reviewId, "provider" to target.providerCode,
-                "bytes" to bytes(draft.body), "idempotencyKey" to id.toString(), "result" to "queued"),
+            mapOf("draftId" to draftId, "reviewId" to reviewId, "provider" to target.providerCode,
+                "bytes" to bytes(body), "idempotencyKey" to id.toString(), "result" to "queued"),
             request)
         return attempt(id)
     }
@@ -247,7 +182,7 @@ class ReplyService(
         try {
             tx.executeWithoutResult { store.insertPublication(id, target.organizationId, published.id, reviewId, DELETE, null) }
         } catch (e: DuplicateKeyException) {
-            return refuse(PublishOutcome.Status.CONFLICT, "Another reply action for this review is still in progress")
+            return refuse(PublishOutcome.Status.CONFLICT, IN_PROGRESS_MESSAGE)
         }
         audit(target.organizationId, "reply.delete_requested", PUBLICATION, id,
             mapOf("draftId" to published.id, "reviewId" to reviewId, "provider" to target.providerCode,
@@ -440,7 +375,7 @@ class ReplyService(
         private const val DRAFT = "response_draft"
         private const val PUBLICATION = "response_publication"
         private const val REVIEW = "review"
-        private const val APPROVED = "APPROVED"
+        private const val IN_PROGRESS_MESSAGE = "Another reply action for this review is still in progress"
         private const val ANSWERED = "ANSWERED"
         private const val UNANSWERED = "UNANSWERED"
         private const val PUBLISH = "PUBLISH"

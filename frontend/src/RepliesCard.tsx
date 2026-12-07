@@ -3,15 +3,15 @@ import { Card } from './Card';
 import { formatDate, formatRelative } from './format';
 import type { Publication, ReplyFilter, Replies, ReplyRow, ReviewReplyView } from './types';
 
-// The Replies card (ADR 0006, sections 5 and 7): draft → approve → publish, and delete.
-// Publishing and deleting need an explicit confirmation that shows the exact effect.
+// The Replies card (ADR 0006, sections 5 and 7; ADR 0007): write a reply and press Publish; that one
+// press, next to the exact text, is the approval. Delete reply asks for a confirmation first. Unsent
+// text is not stored anywhere, so leaving the page with some asks first.
 
 const REPLIES_URL = '/api/replies';
 
 const FILTERS: [ReplyFilter, string][] = [
   ['ALL', 'All'],
   ['UNANSWERED', 'Unanswered'],
-  ['DRAFTS', 'Drafts'],
   ['REJECTED', 'Rejected replies'],
 ];
 
@@ -51,7 +51,7 @@ function publicationText(p: Publication): string {
 }
 
 function outcomeMessage(code: number, body: Outcome, success: string): string {
-  if (body.status === 'SUCCEEDED' || body.status === 'SAVED' || body.status === 'APPROVED' || body.status === 'DISCARDED' || body.status === 'CANCELLED') {
+  if (body.status === 'SUCCEEDED' || body.status === 'CANCELLED') {
     return success;
   }
   if (body.status === 'RETRYING') {
@@ -61,7 +61,18 @@ function outcomeMessage(code: number, body: Outcome, success: string): string {
   return body.message ?? `Request failed (HTTP ${code}).`;
 }
 
-export function RepliesCard({ refreshKey, onChange }: { refreshKey: number; onChange: () => Promise<void> }) {
+/** True when [text] would be lost: something typed that is not the review's current reply. */
+function isUnsent(text: string | undefined, currentReply: string | null | undefined): boolean {
+  const typed = text?.trim() ?? '';
+  return typed !== '' && typed !== (currentReply ?? '').trim();
+}
+
+export function RepliesCard({ refreshKey, onChange, onUnsentChange }: {
+  refreshKey: number;
+  onChange: () => Promise<void>;
+  /** Told whenever unsent text appears or disappears, so the screen can ask before switching tabs. */
+  onUnsentChange?: (unsent: boolean) => void;
+}) {
   const [filter, setFilter] = useState<ReplyFilter>('ALL');
   const [replies, setReplies] = useState<Replies | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -88,6 +99,22 @@ export function RepliesCard({ refreshKey, onChange }: { refreshKey: number; onCh
   useEffect(() => {
     void reload();
   }, [reload, refreshKey]);
+
+  const liveReplies = new Map((replies?.reviews ?? []).map((v) => [v.review.reviewId, v.review.reply?.removedAt ? null : v.review.reply?.body]));
+  const unsent = Object.entries(editing).some(([reviewId, text]) => isUnsent(text, liveReplies.get(reviewId)));
+
+  // ADR 0007: the browser asks before the page is closed or reloaded while a reply is unsent.
+  useEffect(() => {
+    onUnsentChange?.(unsent);
+    if (!unsent) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [unsent, onUnsentChange]);
+  useEffect(() => () => onUnsentChange?.(false), [onUnsentChange]);
 
   async function send(key: string, reviewId: string, method: string, url: string, body: unknown, success: string, keepEditor = false) {
     setBusy(key);
@@ -134,7 +161,7 @@ export function RepliesCard({ refreshKey, onChange }: { refreshKey: number; onCh
         <div className="connection-actions">
           <span className={`pill pill-${replies.publishMode === 'fake-only' ? 'warn' : 'bad'}`}>publishing: {replies.publishMode}</span>
           <span className="muted small">
-            {c.unanswered} unanswered · {c.openDrafts} open drafts ({c.approved} approved) · {c.inFlight} in progress ·{' '}
+            {c.unanswered} unanswered · {c.inFlight} in progress ·{' '}
             <span className={c.failedLast7Days ? 'error-text' : ''}>{c.failedLast7Days} failed (7 days)</span>
           </span>
         </div>
@@ -204,8 +231,8 @@ export function RepliesCard({ refreshKey, onChange }: { refreshKey: number; onCh
         </div>
       )}
       <p className="muted small">
-        Nothing is published without two explicit actions: Approve, then Publish with a confirmation of the exact text.
-        Every action is recorded in the audit log (as “anonymous (no login)” until login exists). No login yet: these screens
+        A reply is published when you press Publish next to its text; that press is the approval, and the text sent is
+        exactly the text in the box. Delete reply asks first. Every action is recorded in the audit log (as “anonymous (no login)” until login exists). No login yet: these screens
         are off in production.
       </p>
     </Card>
@@ -224,41 +251,32 @@ function ReviewItem({ view, maxBytes, text, busy, message, onEdit, onCancelEdit,
   onCancelEdit: () => void;
   send: Send;
 }) {
+  const [error, setError] = useState<string | null>(null);
   const r: ReplyRow = view.review;
-  const draft = r.draft;
   const publication = r.latestPublication;
   const inFlight = publication != null && (publication.status === 'QUEUED' || publication.status === 'IN_PROGRESS');
-  const editorOpen = text !== undefined || draft != null;
-  const current = text ?? draft?.body ?? '';
-  const changed = draft == null ? current.trim() !== '' : current.trim() !== draft.body;
+  const liveReply = r.reply != null && r.reply.removedAt == null && r.replyStatus === 'ANSWERED' ? r.reply : null;
+  // An unanswered review always shows its box; an answered one opens it on request.
+  const editorOpen = text !== undefined || liveReply == null;
+  const current = text ?? '';
   const bytes = byteLength(current);
   const tooLong = bytes > maxBytes;
-  const liveReply = r.reply != null && r.reply.removedAt == null && r.replyStatus === 'ANSWERED' ? r.reply : null;
   const disabled = busy !== null;
+  const publishing = busy === `publish-${r.reviewId}`;
   const where = `${r.providerName}${r.locationName ? ` (${r.locationName})` : ''}`;
 
-  const save = () => {
-    if (draft?.status === 'APPROVED' && !window.confirm('Saving changes withdraws the approval; the new text must be approved again. Save?')) return;
-    return send(`save-${r.reviewId}`, r.reviewId, 'PUT', `${REPLIES_URL}/reviews/${r.reviewId}/draft`, { text: current },
-      'Draft saved. Approve it when it is ready.', false);
-  };
-
-  const approve = () => draft && send(`approve-${draft.id}`, r.reviewId, 'POST', `${REPLIES_URL}/drafts/${draft.id}/approve`,
-    { text: draft.body }, 'Draft approved. Publish it when you are ready.');
-
+  // One press publishes (ADR 0007). Only the button publishes; Enter in the box is a new line.
   const publish = () => {
-    if (!draft) return;
-    const ok = window.confirm(
-      `Publish this reply to ${where}?\n\n${draft.body}\n\n` +
-      `It replaces any current reply and is public at the provider. This cannot be undone here except by deleting the reply.`);
-    if (!ok) return;
-    return send(`publish-${draft.id}`, r.reviewId, 'POST', `${REPLIES_URL}/drafts/${draft.id}/publish`, { text: draft.body },
+    if (current.trim() === '') {
+      setError('Write a reply first.');
+      return;
+    }
+    if (tooLong) {
+      setError(`The reply is ${bytes} bytes of UTF-8; at most ${maxBytes} are allowed. Shorten it first.`);
+      return;
+    }
+    return send(`publish-${r.reviewId}`, r.reviewId, 'POST', `${REPLIES_URL}/reviews/${r.reviewId}/publish`, { text: current },
       `Published to ${where}.`);
-  };
-
-  const discard = () => {
-    if (!draft || !window.confirm('Discard this draft? Its text is kept in the history but can no longer be published.')) return;
-    return send(`discard-${draft.id}`, r.reviewId, 'POST', `${REPLIES_URL}/drafts/${draft.id}/discard`, undefined, 'Draft discarded.');
   };
 
   const deleteReply = () => {
@@ -309,56 +327,45 @@ function ReviewItem({ view, maxBytes, text, busy, message, onEdit, onCancelEdit,
         </div>
       )}
 
-      {editorOpen ? (
+      {editorOpen && (
         <div className="draft">
-          <div className="small">
-            <strong>{draft ? 'Draft' : 'New draft'}</strong>{' '}
-            {draft && (
-              <span className={`pill pill-${draft.status === 'APPROVED' ? 'ok' : 'warn'}`}
-                title={draft.approvedAt ? `Approved ${formatDate(draft.approvedAt)}` : undefined}>
-                {label(draft.status)}
-              </span>
-            )}{' '}
-            {draft && <span className="muted" title={formatDate(draft.updatedAt)}>saved {formatRelative(draft.updatedAt)}</span>}
-            {changed && <span className="warn-text"> · unsaved changes</span>}
-          </div>
+          {liveReply && <div className="small"><strong>New reply</strong> <span className="muted">· replaces the current one</span></div>}
           <textarea
             value={current}
             rows={3}
-            disabled={inFlight}
+            disabled={inFlight || publishing}
             aria-label="Reply text"
-            onChange={(e) => onEdit(e.target.value)}
+            placeholder="Write your reply"
+            onChange={(e) => {
+              setError(null);
+              onEdit(e.target.value);
+            }}
           />
           <div className="draft-actions">
             <span className={`small ${tooLong ? 'error-text' : 'muted'}`}>{bytes} / {maxBytes} bytes</span>
-            <button type="button" disabled={disabled || inFlight || !changed || tooLong || current.trim() === ''} onClick={() => void save()}>
-              {busy === `save-${r.reviewId}` ? 'Saving…' : 'Save draft'}
+            <button type="button" disabled={disabled || inFlight || view.publishBlockedReason != null}
+              title={view.publishBlockedReason ?? (inFlight ? 'Another reply action for this review is in progress' : undefined)}
+              onClick={() => void publish()}>
+              {publishing ? 'Publishing…' : 'Publish'}
             </button>
-            {draft && (
-              <button type="button" disabled={disabled || changed || draft.status !== 'DRAFT'} onClick={() => void approve()}
-                title={changed ? 'Save the draft first' : undefined}>
-                {busy === `approve-${draft.id}` ? 'Approving…' : 'Approve'}
-              </button>
-            )}
-            {draft && (
-              <button type="button" disabled={disabled || changed || draft.status !== 'APPROVED' || inFlight || view.publishBlockedReason != null}
-                onClick={() => void publish()} title={view.publishBlockedReason ?? (draft.status !== 'APPROVED' ? 'Approve the draft first' : undefined)}>
-                {busy === `publish-${draft.id}` ? 'Publishing…' : 'Publish…'}
-              </button>
-            )}
-            {draft ? (
-              <button type="button" className="button-secondary" disabled={disabled || inFlight} onClick={() => void discard()}>Discard</button>
-            ) : (
-              <button type="button" className="button-secondary" disabled={disabled} onClick={onCancelEdit}>Cancel</button>
+            {liveReply && (
+              <button type="button" className="button-secondary" disabled={disabled} onClick={() => {
+                setError(null);
+                onCancelEdit();
+              }}>Cancel</button>
             )}
           </div>
+          {error && <p className="small error-text" role="alert">{error}</p>}
         </div>
-      ) : (
+      )}
+      {(liveReply && !editorOpen) || view.canDeleteReply ? (
         <div className="draft-actions">
-          <button type="button" className="button-secondary" disabled={disabled || inFlight}
-            onClick={() => onEdit(liveReply?.body ?? '')}>
-            {liveReply ? 'Write a new reply' : 'Write reply'}
-          </button>
+          {liveReply && !editorOpen && (
+            <button type="button" className="button-secondary" disabled={disabled || inFlight}
+              onClick={() => onEdit(liveReply.body ?? '')}>
+              Write a new reply
+            </button>
+          )}
           {view.canDeleteReply && (
             <button type="button" className="button-danger" disabled={disabled || inFlight || view.publishBlockedReason != null}
               title={view.publishBlockedReason ?? undefined} onClick={() => void deleteReply()}>
@@ -366,17 +373,9 @@ function ReviewItem({ view, maxBytes, text, busy, message, onEdit, onCancelEdit,
             </button>
           )}
         </div>
-      )}
-      {draft && view.canDeleteReply && (
-        <div className="draft-actions">
-          <button type="button" className="button-danger" disabled={disabled || inFlight || view.publishBlockedReason != null}
-            title={view.publishBlockedReason ?? undefined} onClick={() => void deleteReply()}>
-            {busy === `delete-${r.reviewId}` ? 'Deleting…' : 'Delete current reply…'}
-          </button>
-        </div>
-      )}
+      ) : null}
 
-      {view.publishBlockedReason && (draft || view.canDeleteReply) && (
+      {view.publishBlockedReason && (
         <p className="small warn-text">Publishing is not possible here: {view.publishBlockedReason}</p>
       )}
       {publication && (

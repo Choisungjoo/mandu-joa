@@ -172,20 +172,9 @@ export interface DatabaseStatus {
   recentActivity: Activity[];
 }
 
-// Mirrors com.example.mandujoa.application.replies.RepliesView (served by /api/replies, ADR 0006).
+// Mirrors com.example.mandujoa.application.replies.RepliesView (served by /api/replies, ADR 0006 and 0007).
 
-export type DraftStatus = 'DRAFT' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'PUBLISHED' | 'SUPERSEDED' | 'DISCARDED';
 export type PublicationStatus = 'QUEUED' | 'IN_PROGRESS' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED';
-
-export interface Draft {
-  id: string;
-  organizationId: string;
-  reviewId: string;
-  body: string;
-  status: DraftStatus;
-  approvedAt: string | null;
-  updatedAt: string;
-}
 
 export interface Publication {
   id: string;
@@ -231,7 +220,6 @@ export interface ReplyRow {
   reviewUpdatedAt: string | null;
   replyStatus: 'ANSWERED' | 'UNANSWERED';
   reply: CurrentReply | null;
-  draft: Draft | null;
   latestPublication: Publication | null;
   replyPublishedHere: boolean;
 }
@@ -250,13 +238,13 @@ export interface PublicationRow {
   starRating: number | null;
 }
 
-export type ReplyFilter = 'ALL' | 'UNANSWERED' | 'DRAFTS' | 'REJECTED';
+export type ReplyFilter = 'ALL' | 'UNANSWERED' | 'REJECTED';
 
 export interface Replies {
   publishMode: string;
   publishRefusals: Record<string, string>;
   maxReplyBytes: number;
-  counts: { unanswered: number; openDrafts: number; approved: number; inFlight: number; failedLast7Days: number };
+  counts: { unanswered: number; inFlight: number; failedLast7Days: number };
   reviews: ReviewReplyView[];
   recentPublications: PublicationRow[];
 }

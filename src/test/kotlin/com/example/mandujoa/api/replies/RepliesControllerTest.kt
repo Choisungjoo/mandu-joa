@@ -25,7 +25,7 @@ import org.springframework.test.web.servlet.post
 import org.springframework.test.web.servlet.put
 import java.util.UUID
 
-/** The Replies card's endpoints and their status codes (ADR 0006, sections 5 and 7). */
+/** The Replies card's endpoints and their status codes (ADR 0006, sections 5 and 7; ADR 0007). */
 @SpringBootTest(properties = ["app.provider.mode=mock", "app.polling.enabled=false"])
 @AutoConfigureMockMvc
 @Import(PostgresTestConfiguration::class)
@@ -55,33 +55,23 @@ class RepliesControllerTest(
     private fun text(value: String?) = mapper.writeValueAsString(mapOf("text" to value))
 
     @Test
-    fun `draft, approve and publish answer with the outcome`() {
+    fun `one press of Publish answers with the outcome, and Delete reply removes it`() {
         val review = review()
-        val saved = mvc.put("/api/replies/reviews/$review/draft") {
+        val published = mvc.post("/api/replies/reviews/$review/publish") {
             contentType = MediaType.APPLICATION_JSON
             content = text("Thanks!")
             header("X-Real-IP", "203.0.113.20")
         }.andExpect {
             status { isOk() }
-            jsonPath("$.status") { value("SAVED") }
-            jsonPath("$.draft.status") { value("DRAFT") }
+            jsonPath("$.status") { value("SUCCEEDED") }
+            jsonPath("$.publication.kind") { value("PUBLISH") }
+            jsonPath("$.publication.publishedBody") { value("Thanks!") }
+            jsonPath("$.publication.attemptCount") { value(1) }
         }.andReturn().response.contentAsString
-        val draft = mapper.readTree(saved).path("draft").path("id").asText()
-
-        mvc.post("/api/replies/drafts/$draft/publish") { contentType = MediaType.APPLICATION_JSON; content = text("Thanks!") }
-            .andExpect { status { isConflict() } }
-        mvc.post("/api/replies/drafts/$draft/approve") { contentType = MediaType.APPLICATION_JSON; content = text("Thanks!") }
-            .andExpect { status { isOk() }; jsonPath("$.draft.status") { value("APPROVED") } }
-        mvc.post("/api/replies/drafts/$draft/publish") { contentType = MediaType.APPLICATION_JSON; content = text("Thanks!") }
-            .andExpect {
-                status { isOk() }
-                jsonPath("$.status") { value("SUCCEEDED") }
-                jsonPath("$.publication.kind") { value("PUBLISH") }
-                jsonPath("$.publication.attemptCount") { value(1) }
-            }
+        val draft = mapper.readTree(published).path("publication").path("draftId").asText()
 
         val audit = jdbc.queryForMap(
-            "SELECT ip_address, actor_label FROM audit_events WHERE action = 'reply.draft_saved' AND entity_id = ?::uuid", draft,
+            "SELECT ip_address, actor_label FROM audit_events WHERE action = 'reply.approved' AND entity_id = ?::uuid", draft,
         )
         assertThat(audit).containsEntry("ip_address", "203.0.113.20").containsEntry("actor_label", "anonymous (no login)")
 
@@ -92,16 +82,32 @@ class RepliesControllerTest(
     }
 
     @Test
+    fun `the draft endpoints are gone, so Publish is the only way to send a reply`() {
+        val review = review()
+        val draft = UUID.randomUUID()
+        mvc.put("/api/replies/reviews/$review/draft") { contentType = MediaType.APPLICATION_JSON; content = text("Hi") }
+            .andExpect { status { is4xxClientError() } }
+        listOf("approve", "discard", "publish").forEach { action ->
+            mvc.post("/api/replies/drafts/$draft/$action") { contentType = MediaType.APPLICATION_JSON; content = text("Hi") }
+                .andExpect { status { is4xxClientError() } }
+        }
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM response_drafts WHERE review_id = ?", Int::class.java, review)).isZero()
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM response_publications WHERE review_id = ?", Int::class.java, review)).isZero()
+    }
+
+    @Test
     fun `bad input and unknown targets get 400 and 404`() {
         val review = review()
-        mvc.put("/api/replies/reviews/$review/draft") { contentType = MediaType.APPLICATION_JSON; content = text(" ") }
+        mvc.post("/api/replies/reviews/$review/publish") { contentType = MediaType.APPLICATION_JSON; content = text(" ") }
             .andExpect { status { isBadRequest() }; jsonPath("$.status") { value("INVALID") } }
-        mvc.put("/api/replies/reviews/${UUID.randomUUID()}/draft") { contentType = MediaType.APPLICATION_JSON; content = text("Hi") }
+        mvc.post("/api/replies/reviews/$review/publish") { contentType = MediaType.APPLICATION_JSON; content = text("만".repeat(1366)) }
+            .andExpect { status { isBadRequest() }; jsonPath("$.message") { value(org.hamcrest.Matchers.containsString("4098 bytes")) } }
+        mvc.post("/api/replies/reviews/${UUID.randomUUID()}/publish") { contentType = MediaType.APPLICATION_JSON; content = text("Hi") }
             .andExpect { status { isNotFound() } }
-        mvc.post("/api/replies/drafts/${UUID.randomUUID()}/approve").andExpect { status { isNotFound() } }
         mvc.post("/api/replies/publications/${UUID.randomUUID()}/cancel").andExpect { status { isNotFound() } }
         mvc.post("/api/replies/reviews/$review/delete-reply").andExpect { status { isConflict() } }
         mvc.get("/api/replies?filter=nonsense").andExpect { status { isBadRequest() } }
+        mvc.get("/api/replies?filter=drafts").andExpect { status { isBadRequest() } }
     }
 
     @Test

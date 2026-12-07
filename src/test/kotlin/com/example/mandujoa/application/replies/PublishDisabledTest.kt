@@ -31,7 +31,7 @@ class PublishDisabledTest(
     @Autowired private val jdbc: JdbcTemplate,
 ) {
     @Test
-    fun `an approved draft is refused, audited and never queued`() {
+    fun `a publish is refused, audited, and nothing is stored or queued`() {
         val external = "acc-${UUID.randomUUID()}"
         val org = organizations.save(Organization("Org $external", external))
         val account = accounts.save(ConnectedAccount(org, MockProvider.CODE, external))
@@ -41,18 +41,17 @@ class PublishDisabledTest(
         val review = jdbc.queryForObject("SELECT id FROM reviews WHERE external_review_id = ?", UUID::class.java, "$external-loc-1-rev-1")!!
         val request = RequestInfo(null, null)
 
-        val draft = replies.saveDraft(review, "Hello", request).draft!!.id
-        replies.approve(draft, "Hello", request)
-        val outcome = replies.publish(draft, "Hello", request)
+        val outcome = replies.publishText(review, "Hello", request)
 
         assertThat(outcome.status).isEqualTo(PublishOutcome.Status.REFUSED)
         assertThat(outcome.message).contains("disabled")
         assertThat(jdbc.queryForObject("SELECT count(*) FROM response_publications WHERE review_id = ?", Int::class.java, review)).isZero()
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM response_drafts WHERE review_id = ?", Int::class.java, review)).isZero()
         assertThat(jdbc.queryForObject(
-            "SELECT changes::text FROM audit_events WHERE entity_id = ? AND action = 'reply.publish_requested'", String::class.java, draft,
+            "SELECT changes::text FROM audit_events WHERE entity_id = ? AND action = 'reply.publish_requested'", String::class.java, review,
         )).containsPattern("\"result\":\\s*\"refused\"")
 
-        val view = replies.replies(ReplyFilter.DRAFTS, limit = 100_000)
+        val view = replies.replies(ReplyFilter.ALL, limit = 100_000)
         assertThat(view.publishMode).isEqualTo("disabled")
         assertThat(view.publishRefusals).containsKey("MOCK")
         assertThat(view.reviews.single { it.review.reviewId == review }.publishBlockedReason).contains("disabled")

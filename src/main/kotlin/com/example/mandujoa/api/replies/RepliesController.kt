@@ -1,6 +1,5 @@
 package com.example.mandujoa.api.replies
 
-import com.example.mandujoa.application.replies.DraftOutcome
 import com.example.mandujoa.application.replies.PublishOutcome
 import com.example.mandujoa.application.replies.RepliesView
 import com.example.mandujoa.application.replies.ReplyFilter
@@ -14,7 +13,6 @@ import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
-import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
@@ -22,7 +20,7 @@ import org.springframework.web.bind.annotation.RestController
 import java.util.UUID
 
 /**
- * The Replies screen's API (ADR 0006, sections 5 and 7). Without login it shares the user screens
+ * The Replies screen's API (ADR 0006, sections 5 and 7; ADR 0007). Without login it shares the user screens
  * switch `app.ui.enabled`: on in dev, off by default in staging, refused in prod. Whether a reply
  * may actually be sent is decided per request by `app.replies.publish-mode`.
  */
@@ -39,24 +37,10 @@ class RepliesController(private val replies: ReplyService) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(replies.replies(parsed))
     }
 
-    /** Creates the review's draft or edits its open one. */
-    @PutMapping("/reviews/{reviewId}/draft")
-    fun saveDraft(@PathVariable reviewId: UUID, @RequestBody body: TextRequest, request: HttpServletRequest) =
-        draft(replies.saveDraft(reviewId, body.text, requestInfo(request)))
-
-    /** Approves a draft; `text` is the text the person read. */
-    @PostMapping("/drafts/{draftId}/approve")
-    fun approve(@PathVariable draftId: UUID, @RequestBody(required = false) body: TextRequest?, request: HttpServletRequest) =
-        draft(replies.approve(draftId, body?.text, requestInfo(request)))
-
-    @PostMapping("/drafts/{draftId}/discard")
-    fun discard(@PathVariable draftId: UUID, request: HttpServletRequest) =
-        draft(replies.discard(draftId, requestInfo(request)))
-
-    /** Publishes an approved draft; `text` must be exactly the text the confirmation showed. */
-    @PostMapping("/drafts/{draftId}/publish")
-    fun publish(@PathVariable draftId: UUID, @RequestBody body: TextRequest, request: HttpServletRequest) =
-        publication(replies.publish(draftId, body.text, requestInfo(request)))
+    /** Publishes `text`, the text next to the Publish button the person pressed (ADR 0007). */
+    @PostMapping("/reviews/{reviewId}/publish")
+    fun publish(@PathVariable reviewId: UUID, @RequestBody body: TextRequest, request: HttpServletRequest) =
+        publication(replies.publishText(reviewId, body.text, requestInfo(request)))
 
     /** Deletes the review's reply at the provider, after the confirmation. */
     @PostMapping("/reviews/{reviewId}/delete-reply")
@@ -68,15 +52,6 @@ class RepliesController(private val replies: ReplyService) {
     fun cancel(@PathVariable publicationId: UUID, request: HttpServletRequest) =
         publication(replies.cancel(publicationId, requestInfo(request)))
 
-    private fun draft(outcome: DraftOutcome): ResponseEntity<DraftOutcome> = ResponseEntity.status(
-        when (outcome.status) {
-            DraftOutcome.Status.SAVED, DraftOutcome.Status.APPROVED, DraftOutcome.Status.DISCARDED -> HttpStatus.OK
-            DraftOutcome.Status.INVALID -> HttpStatus.BAD_REQUEST
-            DraftOutcome.Status.NOT_FOUND -> HttpStatus.NOT_FOUND
-            DraftOutcome.Status.CONFLICT -> HttpStatus.CONFLICT
-        },
-    ).body(outcome)
-
     private fun publication(outcome: PublishOutcome): ResponseEntity<PublishOutcome> = ResponseEntity.status(
         when (outcome.status) {
             PublishOutcome.Status.SUCCEEDED, PublishOutcome.Status.CANCELLED -> HttpStatus.OK
@@ -84,6 +59,7 @@ class RepliesController(private val replies: ReplyService) {
             // The request was handled, but the provider refused the reply; the body carries its error.
             PublishOutcome.Status.FAILED -> HttpStatus.BAD_GATEWAY
             PublishOutcome.Status.REFUSED -> HttpStatus.FORBIDDEN
+            PublishOutcome.Status.INVALID -> HttpStatus.BAD_REQUEST
             PublishOutcome.Status.NOT_FOUND -> HttpStatus.NOT_FOUND
             PublishOutcome.Status.CONFLICT -> HttpStatus.CONFLICT
         },
