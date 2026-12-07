@@ -7,7 +7,7 @@
   <rect x="40" y="34" width="300" height="24" rx="12" fill="#16a34a"/>
   <text x="190" y="51" font-size="12.5" font-weight="700" fill="#ffffff" text-anchor="middle">Backend · Spring Boot 3.5 · Java 17 + Kotlin</text>
 
-  <text x="44" y="88" font-family="Consolas, 'SFMono-Regular', Menlo, monospace" font-size="14" font-weight="700" fill="#14532d">src/main/{java,kotlin}/com/example/helloworld/</text>
+  <text x="44" y="88" font-family="Consolas, 'SFMono-Regular', Menlo, monospace" font-size="14" font-weight="700" fill="#14532d">src/main/{java,kotlin}/com/example/mandujoa/</text>
 
   <g stroke="#86efac" stroke-width="1.6" fill="none">
     <line x1="56" y1="96" x2="56" y2="370"/>
@@ -27,7 +27,7 @@
     <text x="82" y="238">provider/</text>
     <text x="82" y="278">job/</text>
     <text x="82" y="318">config/</text>
-    <text x="82" y="358">HelloWorldApplication</text>
+    <text x="82" y="358">MandujoaApplication</text>
   </g>
   <g font-size="13" fill="#334155">
     <text x="270" y="113">HTTP controllers only</text>

@@ -1,7 +1,7 @@
 # Architecture
 
 - **Ticket:** 1 — "its extension points are documented"
-- **Describes:** `main` at `3a5e9d1` (tag `adr-0006`), after ADR [0001](decisions/0001-kotlin-for-new-code.md)–[0005](decisions/0005-provider-interface-and-polling-engine.md) and Ticket 4 Stages 1–5 of ADR [0006](decisions/0006-google-business-profile-provider.md) (token storage, Google adapter, OAuth connection flow, reply flow, `test-google` dev demo) and the split into user screens (`/app/`) and the operator status screen (`/status/`)
+- **Describes:** `main` at `9d015b6` (after the `adr-0006` tag `3a5e9d1` and the rename to `mandujoa`), after ADR [0001](decisions/0001-kotlin-for-new-code.md)–[0005](decisions/0005-provider-interface-and-polling-engine.md) and Ticket 4 Stages 1–5 of ADR [0006](decisions/0006-google-business-profile-provider.md) (token storage, Google adapter, OAuth connection flow, reply flow, `test-google` dev demo) and the split into user screens (`/app/`) and the operator status screen (`/status/`)
 - **See also:** [inspection.md](inspection.md) — the state before those ADRs; project rules in `CLAUDE.md` (local)
 
 ## 1. Runtime
@@ -19,11 +19,11 @@ Browser ──HTTP :80──▶ NGINX ──▶ app :8080 (Spring Boot) ──JD
 
 ## 2. Layers
 
-Top-level packages under `com.example.helloworld` are layers; inside each, sub-packages are by feature (ADR 0003).
+Top-level packages under `com.example.mandujoa` are layers; inside each, sub-packages are by feature (ADR 0003).
 
 | Package | Holds | Today |
 |---|---|---|
-| `api` | HTTP controllers: request and response only | `HelloController`, `status.DatabaseStatusController`, `sync.SyncController`, `oauth.OAuthController`, `replies.RepliesController` |
+| `api` | HTTP controllers: request and response only | `HomeController`, `status.DatabaseStatusController`, `sync.SyncController`, `oauth.OAuthController`, `replies.RepliesController` |
 | `application` | Use cases, business logic, transactions | `retention.RetentionService`, `status.*`, `sync.SyncEngine`, `sync.PollingService`, `sync.ConnectionsService`, `sync.ProviderRegistry`, `sync.DevDataSeeder`, `credentials.TokenCipher`, `credentials.TokenService`, `credentials.EncryptedCredentialStore`, `credentials.ProviderCredentials`, `oauth.OAuthConnectService`, `replies.ReplyService`, `replies.PublishPolicy` |
 | `persistence` | Entities, repositories, SQL | `BaseEntity`; `audit`, `integration`, `organization`, `review` (incl. `ProviderRecordUpserter`, `ReplyStore`: all reply-flow SQL), `sync` (incl. `SyncStore`, all engine SQL), `credentials.OAuthCredentialRepository`, `credentials.OAuthStateRepository` |
 | `provider` | External integrations behind interfaces | `ProviderIntegration` and capability interfaces, models, `ProviderException`, `CredentialStore`, `OAuthTokenSource` / `OAuthConsent` / `TokenSet`; `mock.MockProvider`, `mock.MockRemote`; `google.GoogleBusinessProfileProvider`, `google.GoogleHttp` |
@@ -47,7 +47,7 @@ config may be used by any layer
 | Status screen (`app.status.enabled`) | on | off; `APP_STATUS_ENABLED=true` turns it on | off; turning it on is refused |
 | User screens and their APIs (`app.ui.enabled`) | on | off; `APP_UI_ENABLED=true` turns them on | off; turning them on is refused |
 | Retention job (`app.retention.enabled`) | off | on | on |
-| Log level (`com.example.helloworld`) | DEBUG | INFO | INFO |
+| Log level (`com.example.mandujoa`) | DEBUG | INFO | INFO |
 | Provider mode (`app.provider.mode`) | `mock` | `live` | `live` (`mock` refused) |
 | Demo data (`app.mock.seed`) | true | false | false |
 | Polling (`app.polling.enabled`) | true | true | true |
@@ -145,7 +145,7 @@ Replying to a review (ADR 0006 Stage 4, section 5) — the Replies screen (`/app
 
 ### Add a screen
 
-- Server-rendered pages: Thymeleaf templates in `src/main/resources/templates`, returned by a controller in `api/` (today `/` from `HelloController`, the Mandujoa home page).
+- Server-rendered pages: Thymeleaf templates in `src/main/resources/templates`, returned by a controller in `api/` (today `/` from `HomeController`, the Mandujoa home page).
 - React + TypeScript pages live in `frontend/`; Vite builds each page (`frontend/<page>/index.html`) into the jar at `/<page>/`, with shared code and styles in `/assets/`.
 - **User screens** (`frontend/app/`, `src/UserApp.tsx`): one address per screen, today `/app/connections` (`ConnectionsCard`) and `/app/replies` (`RepliesCard`). To add one: add it to `SCREENS` in `UserApp.tsx` and its path to `UserScreensController`, which forwards every screen address to `/app/index.html`. The screens and their APIs (`/api/sync`, `/api/oauth`, `/api/replies`) follow `app.ui.enabled`; they stay after public release, behind the login ticket.
 - **Operator status screen** (`frontend/status/`, `src/StatusApp.tsx`, `/status/`, `app.status.enabled`): database, migrations, retention, sync summary, recent activity and tables. It must be removed or put behind login before public release.
@@ -153,7 +153,7 @@ Replying to a review (ADR 0006 Stage 4, section 5) — the Replies screen (`/app
 ### Add a test
 
 - New tests are Kotlin in `src/test/kotlin`.
-- Tests that need the database use `@Import(PostgresTestConfiguration::class)`: a real PostgreSQL 17 through Testcontainers, so Docker must be running. `PostgresTestConfiguration` is a Java class in the root test package; Kotlin tests import `com.example.helloworld.PostgresTestConfiguration`, as `EntityNullabilityTest` does.
+- Tests that need the database use `@Import(PostgresTestConfiguration::class)`: a real PostgreSQL 17 through Testcontainers, so Docker must be running. `PostgresTestConfiguration` is a Java class in the root test package; Kotlin tests import `com.example.mandujoa.PostgresTestConfiguration`, as `EntityNullabilityTest` does.
 
 ## 7. Checks before merging
 

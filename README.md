@@ -177,7 +177,7 @@ Each record keeps the provider's own identifiers next to the normalized fields, 
 ```
 src/main/java   ┐  both compiled together; Kotlin and Java call each other
 src/main/kotlin ┘
-  com/example/helloworld/
+  com/example/mandujoa/
     api/          ui/ (user screens), status/ (status screen), sync/, oauth/, replies/
     application/  retention/, status/, sync/ (SyncEngine, PollingService, ProviderRegistry, DevDataSeeder)
     persistence/  audit/, integration/, organization/, review/ (ProviderRecordUpserter), sync/ (SyncStore)
