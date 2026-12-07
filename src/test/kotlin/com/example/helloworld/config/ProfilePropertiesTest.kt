@@ -36,6 +36,21 @@ class ProfilePropertiesTest {
     }
 
     @Test
+    fun `every profile sets the reply retry switch explicitly and shares the retry defaults (ADR 0006)`() {
+        for (name in listOf("application-dev.properties", "application-staging.properties", "application-prod.properties")) {
+            assertThat(load(name).getProperty("app.replies.retry.enabled")).`as`(name).isEqualTo("true")
+        }
+        val shared = load("application.properties")
+        assertThat(shared.getProperty("app.replies.retry.max-attempts")).isEqualTo("5")
+        val names: Set<String> = shared.stringPropertyNames()
+        assertThat(names).contains(
+            "app.replies.retry.tick-seconds", "app.replies.retry.base-delay", "app.replies.retry.max-delay",
+            "app.replies.retry.stale-after", "app.replies.retry.batch-size",
+        )
+        assertThat(names).doesNotContain("app.replies.retry.enabled")
+    }
+
+    @Test
     fun `reply publishing is fake-only in dev and staging and disabled in prod (ADR 0006)`() {
         assertThat(load("application-dev.properties").getProperty("app.replies.publish-mode")).isEqualTo("fake-only")
         assertThat(load("application-staging.properties").getProperty("app.replies.publish-mode")).isEqualTo("fake-only")
