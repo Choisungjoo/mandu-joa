@@ -2,7 +2,7 @@
 
 One dashboard for the reviews and interactions a business gets on social and listing platforms.
 
-The platform connects to external providers and polls them for new and updated reviews. It stores everything in PostgreSQL without duplicates, and lets authorized staff write and publish replies from one place. **Google Business Profile** will be the first real provider; today the only active provider is a mock, used in development. Facebook, Instagram and other providers plug in through one shared interface, without rewriting the core.
+The platform connects to external providers and polls them for new and updated reviews. It stores everything in PostgreSQL without duplicates, and lets authorized staff write and publish replies from one place. **Google Business Profile** is the first real provider (Ticket 4): it connects through Google OAuth, syncs reviews and publishes owner replies, proven against a fake Google; real publishing stays off until login exists. A mock provider feeds the development setup. Facebook, Instagram and other providers plug in through one shared interface, without rewriting the core.
 
 ![Java](https://img.shields.io/badge/Java-17-orange)
 ![Kotlin](https://img.shields.io/badge/Kotlin-1.9-7F52FF)
@@ -31,6 +31,9 @@ A business with several locations gets reviews on several platforms, and each pl
 |---|---|---|---|
 | 1 | Review and extend the existing architecture: inspection, Kotlin, layers, profiles, documentation | ✅ Done | `ticket-1-done` |
 | 3 | Pluggable polling integration engine: provider interface, mock provider, polling, manual sync | ✅ Done | `ticket-3-done` |
+| 4 | Google Business Profile integration: encrypted tokens, Google adapter, OAuth connection, reply flow, user screens at `/app/`, publish in one click | ✅ Done | `ticket-4-done` |
+
+Each finished ticket also has a [GitHub Release](https://github.com/Choisungjoo/mandu-joa/releases) that summarizes what it delivered.
 
 Every accepted decision is an ADR in [`docs/decisions`](docs/decisions), and the merge commit that implements it carries an `adr-<nnnn>` tag.
 
