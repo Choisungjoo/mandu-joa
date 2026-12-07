@@ -2,7 +2,7 @@
 
 One dashboard for the reviews and interactions a business gets on social and listing platforms.
 
-The platform connects to external providers and polls them for new and updated reviews. It stores everything in PostgreSQL without duplicates, and lets authorized staff draft and publish replies from one place. **Google Business Profile** will be the first real provider; today the only active provider is a mock, used in development. Facebook, Instagram and other providers plug in through one shared interface, without rewriting the core.
+The platform connects to external providers and polls them for new and updated reviews. It stores everything in PostgreSQL without duplicates, and lets authorized staff write and publish replies from one place. **Google Business Profile** will be the first real provider; today the only active provider is a mock, used in development. Facebook, Instagram and other providers plug in through one shared interface, without rewriting the core.
 
 ![Java](https://img.shields.io/badge/Java-17-orange)
 ![Kotlin](https://img.shields.io/badge/Kotlin-1.9-7F52FF)
@@ -42,7 +42,7 @@ Every accepted decision is an ADR in [`docs/decisions`](docs/decisions), and the
 | Deduplication | Unique keys on provider IDs plus `INSERT … ON CONFLICT` upserts | ✅ Done |
 | Retention | Daily purge of expired provider content and old operational data; every run recorded | ✅ Done |
 | Audit trail | Append-only `audit_events`; user actions and job outcomes | ✅ Done |
-| User screens | `/app/connections` (accounts, sync state, Connect Google) and `/app/replies` (draft, approve, publish), one address per screen | ✅ Done |
+| User screens | `/app/connections` (accounts, sync state, Connect Google) and `/app/replies` (write a reply and publish it in one press), one address per screen | ✅ Done |
 | Status screen | Operators only: DB health, migrations, tables, retention, sync, recent activity | ✅ Done |
 | Layers and profiles | Layer-first packages checked by ArchUnit; `dev` / `staging` / `prod` with startup safety checks | ✅ Done |
 | Provider interface | Capability-based contract: connection check, discovery, reviews, interactions, replies | ✅ Done |
@@ -50,7 +50,7 @@ Every accepted decision is an ADR in [`docs/decisions`](docs/decisions), and the
 | Polling engine | 15-minute default, pagination, initial + incremental sync, backoff, no overlapping runs | ✅ Done |
 | Manual sync | "Sync now" and "Test connection" on the Connections screen, audited | ✅ Done |
 | Google Business Profile | OAuth 2.0 with PKCE, encrypted tokens, discovery, review sync, owner replies (ADR 0006); proven against a fake Google, real publishing stays off until login | ✅ Done |
-| Replies | Draft → approve → publish or delete, retries with the same idempotency key, every step audited | ✅ Done |
+| Replies | Write → Publish in one press (that press is the approval, ADR 0007), delete with a confirmation, retries with the same idempotency key, every step audited | ✅ Done |
 | Review dashboard | Inbox, filters, draft editor, approval before publishing | 🚧 Planned |
 | Security | Login for the dashboard and APIs (today manual actions are recorded as `anonymous`) | 🚧 Planned |
 | Staging | HTTPS deployment behind NGINX on a dedicated subdomain | 🚧 Planned |
@@ -192,7 +192,8 @@ src/test/{java,kotlin}/           real PostgreSQL via Testcontainers, ArchUnit
 frontend/                         React + TypeScript: user screens (/app/) and status screen (/status/), built into the jar
 compose.yaml · Dockerfile · nginx/default.conf · nginx/dev/ (dev-only routes)
 test-google/mappings/            the fake Google served in dev (WireMock), with the test fixtures
-docs/decisions/                   ADR 0001 – 0006
+docs/decisions/                   ADR 0001 – 0007
+docs/plans/                       Plan 0007 (one plan per ADR from 0007 on)
 docs/architecture.md              how to add a provider, job, endpoint, table, setting, screen or test
 docs/inspection.md                the baseline review from Ticket 1
 ```
@@ -217,7 +218,7 @@ To run the app you need Docker Desktop only. Java, Maven, Node and PostgreSQL ru
 
    Flyway creates the schema, the `dev` profile seeds a demo organization with a mock account, and the polling engine starts syncing on its own.
 
-3. Open **http://mandujoa.local/**: the home page links the user screens and the status screen, and a bar at the top of each screen moves between them. **/app/connections** shows the mock account, its locations and their sync runs; press **Sync now** or **Test connection**. **http://mandujoa.local/app/replies** drafts, approves and publishes replies. The operator screen **http://mandujoa.local/status/** shows the database, jobs and every action in Recent activity.
+3. Open **http://mandujoa.local/**: the home page links the user screens and the status screen, and a bar at the top of each screen moves between them. **/app/connections** shows the mock account, its locations and their sync runs; press **Sync now** or **Test connection**. On **http://mandujoa.local/app/replies** you write a reply and press **Publish**. The operator screen **http://mandujoa.local/status/** shows the database, jobs and every action in Recent activity.
 
 4. Connect a (fake) Google account: on **/app/connections** press **Connect Google account**. The consent page comes from the `test-google` container, not from Google; press **Allow**. Two fake accounts appear, and within a minute the polling engine syncs the location Mandu Joa Gangnam and its 6 reviews into **/app/replies**. Publishing there goes to the fake only (`publish-mode=fake-only`).
 
