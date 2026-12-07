@@ -26,6 +26,8 @@ export function formatRelative(iso: string | null | undefined, now = Date.now())
   if (!iso) return '—';
   const diffSec = Math.round((new Date(iso).getTime() - now) / 1000);
   const abs = Math.abs(diffSec);
+  // Server and browser clocks differ slightly; "in 0 s" for something that just happened reads oddly.
+  if (abs < 5) return 'just now';
   const [value, unit] =
     abs < 60 ? [abs, 's'] :
     abs < 3600 ? [Math.round(abs / 60), 'min'] :
