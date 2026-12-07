@@ -1,6 +1,6 @@
 # 0007. Replies without drafts: publish in one click
 
-- **Status:** Accepted
+- **Status:** Accepted; implemented in Ticket 4 Stage 6 (tag `adr-0007`)
 - **Date:** 2026-12-08
 - **Ticket:** 4 — follow-up from the owner's review of the Replies screen
 - **Plan:** [docs/plans/0007-one-click-publish.md](../plans/0007-one-click-publish.md)

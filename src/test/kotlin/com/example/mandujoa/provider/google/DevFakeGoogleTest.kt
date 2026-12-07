@@ -48,7 +48,7 @@ import kotlin.io.path.listDirectoryEntries
  * The fake Google of the dev demo (ADR 0006, section 6), exactly as the `test-google` container
  * serves it: the WireMock mappings in `test-google/mappings` with the fixtures in
  * `src/test/resources/google`. Driven end to end through the real app: consent page, callback,
- * discovery, sync, then draft, approve, publish and delete a reply.
+ * discovery, sync, then publish (one press, ADR 0007) and delete a reply.
  */
 @SpringBootTest(
     properties = [
@@ -155,14 +155,12 @@ class DevFakeGoogleTest(
             String::class.java, seoul,
         )).containsExactlyInAnyOrder("AbFvOqkR5", "AbFvOqkR4", "AbFvOqkR3", "AbFvOqkR2", "AbFvOqkR1", "AbFvOqkR0")
 
-        // Draft → approve → publish to the unanswered AbFvOqkR2; the fake echoes the comment.
+        // Publish to the unanswered AbFvOqkR2; the fake echoes the comment.
         val review = jdbc.queryForObject(
             "SELECT r.id FROM reviews r JOIN business_locations l ON l.id = r.location_id WHERE l.connected_account_id = ? AND r.external_review_id = 'AbFvOqkR2'",
             UUID::class.java, seoul,
         )!!
-        val draft = replies.saveDraft(review, TEXT, request).draft!!.id
-        replies.approve(draft, TEXT, request)
-        val published = replies.publish(draft, TEXT, request)
+        val published = replies.publishText(review, TEXT, request)
         assertThat(published.status).isEqualTo(PublishOutcome.Status.SUCCEEDED)
         val replyPath = "/v4/$SEOUL/locations/9001/reviews/AbFvOqkR2/reply"
         server.verify(1, putRequestedFor(urlPathEqualTo(replyPath)).withRequestBody(equalToJson("""{"comment": ${json(TEXT)}}""")))

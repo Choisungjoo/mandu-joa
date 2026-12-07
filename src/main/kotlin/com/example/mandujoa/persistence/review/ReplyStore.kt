@@ -8,7 +8,8 @@ import java.time.Instant
 import java.util.UUID
 
 /**
- * SQL for the reply flow (ADR 0006, section 5): drafts, publications and the Replies card.
+ * SQL for the reply flow (ADR 0006, section 5; ADR 0007): drafts as the record of what a person
+ * published, publications and the Replies card.
  *
  * Every state change is one guarded statement (`WHERE status = …`), so a double click or a second
  * instance changes nothing instead of overwriting; the caller reads the returned flag. Rows have an
@@ -88,57 +89,38 @@ class ReplyStore(private val jdbc: NamedParameterJdbcTemplate) {
         jdbc.query("SELECT $draftColumns FROM response_drafts WHERE id = :id", params("id" to id)) { rs, _ -> draftRow(rs) }
             .singleOrNull()
 
-    /** The review's open draft (at most one: `uq_response_drafts_open_per_review`). */
-    fun openDraft(reviewId: UUID): Draft? = jdbc.query(
-        "SELECT $draftColumns FROM response_drafts WHERE review_id = :review AND status IN ($OPEN_DRAFT)",
-        params("review" to reviewId),
-    ) { rs, _ -> draftRow(rs) }.singleOrNull()
-
     /** The draft whose text is the review's current reply, if this app published it. */
     fun publishedDraft(reviewId: UUID): Draft? = jdbc.query(
         "SELECT $draftColumns FROM response_drafts WHERE review_id = :review AND status = 'PUBLISHED' ORDER BY updated_at DESC LIMIT 1",
         params("review" to reviewId),
     ) { rs, _ -> draftRow(rs) }.singleOrNull()
 
-    /** A new manual draft; throws `DuplicateKeyException` when the review already has an open one. */
-    fun insertDraft(id: UUID, organizationId: UUID, reviewId: UUID, body: String) {
+    /**
+     * Before a new publish: any open draft of the review (one left by a failed publish, or by the
+     * screen before ADR 0007) is replaced by the new one.
+     */
+    fun supersedeOpenDrafts(reviewId: UUID): Int = jdbc.update(
+        """
+        UPDATE response_drafts SET status = 'SUPERSEDED', updated_at = now(), version = version + 1
+        WHERE review_id = :review AND status IN ($OPEN_DRAFT)
+        """.trimIndent(),
+        params("review" to reviewId),
+    )
+
+    /**
+     * The record of a reply a person published with one press of Publish (ADR 0007): the exact text,
+     * already approved. The approver stays null until the login ticket. Throws
+     * `DuplicateKeyException` when the review still has an open draft.
+     */
+    fun insertApprovedDraft(id: UUID, organizationId: UUID, reviewId: UUID, body: String, at: Instant) {
         jdbc.update(
             """
-            INSERT INTO response_drafts (id, organization_id, review_id, body, source, status)
-            VALUES (:id, :organization, :review, :body, 'MANUAL', 'DRAFT')
+            INSERT INTO response_drafts (id, organization_id, review_id, body, source, status, approved_at)
+            VALUES (:id, :organization, :review, :body, 'MANUAL', 'APPROVED', :at)
             """.trimIndent(),
-            params("id" to id, "organization" to organizationId, "review" to reviewId, "body" to body),
+            params("id" to id, "organization" to organizationId, "review" to reviewId, "body" to body, "at" to at),
         )
     }
-
-    /** Edits an open draft. An approved draft goes back to DRAFT: changed text needs a new approval. */
-    fun updateDraftBody(id: UUID, body: String): Boolean = jdbc.update(
-        """
-        UPDATE response_drafts
-        SET body = :body, status = 'DRAFT', approved_at = NULL, approved_by_user_id = NULL,
-            updated_at = now(), version = version + 1
-        WHERE id = :id AND status IN ('DRAFT', 'APPROVED')
-        """.trimIndent(),
-        params("id" to id, "body" to body),
-    ) == 1
-
-    /** DRAFT → APPROVED. The approver stays null until the login ticket (ADR 0006, section 5). */
-    fun approveDraft(id: UUID, at: Instant): Boolean = jdbc.update(
-        """
-        UPDATE response_drafts SET status = 'APPROVED', approved_at = :at, approved_by_user_id = NULL,
-            updated_at = now(), version = version + 1
-        WHERE id = :id AND status = 'DRAFT'
-        """.trimIndent(),
-        params("id" to id, "at" to at),
-    ) == 1
-
-    fun discardDraft(id: UUID): Boolean = jdbc.update(
-        """
-        UPDATE response_drafts SET status = 'DISCARDED', updated_at = now(), version = version + 1
-        WHERE id = :id AND status IN ('DRAFT', 'APPROVED')
-        """.trimIndent(),
-        params("id" to id),
-    ) == 1
 
     /** The published draft becomes the review's current reply; earlier published ones are superseded. */
     fun markDraftPublished(draftId: UUID, reviewId: UUID) {
@@ -266,7 +248,7 @@ class ReplyStore(private val jdbc: NamedParameterJdbcTemplate) {
         params("id" to id, "retryAt" to retryAt, "code" to errorCode.take(100), "message" to message),
     ) == 1
 
-    /** A final failure; the draft stays approved, so the user can publish again (new row, new key). */
+    /** A final failure; the user can publish again (a new draft and publication, a new key). */
     fun fail(id: UUID, errorCode: String, message: String): Boolean = jdbc.update(
         """
         UPDATE response_publications
@@ -345,7 +327,7 @@ class ReplyStore(private val jdbc: NamedParameterJdbcTemplate) {
 
     // --- Read model for the Replies card --------------------------------------------------
 
-    enum class Filter { ALL, UNANSWERED, DRAFTS, REJECTED }
+    enum class Filter { ALL, UNANSWERED, REJECTED }
 
     data class ReplyRow(
         val reviewId: UUID,
@@ -364,7 +346,6 @@ class ReplyStore(private val jdbc: NamedParameterJdbcTemplate) {
         val reviewUpdatedAt: Instant?,
         val replyStatus: String,
         val reply: CurrentReply?,
-        val draft: Draft?,
         val latestPublication: Publication?,
         /** True when this app published the current reply, so it may delete it (ADR 0006, section 5). */
         val replyPublishedHere: Boolean,
@@ -383,7 +364,6 @@ class ReplyStore(private val jdbc: NamedParameterJdbcTemplate) {
         val where = when (filter) {
             Filter.ALL -> "true"
             Filter.UNANSWERED -> "r.reply_status = 'UNANSWERED'"
-            Filter.DRAFTS -> "d.id IS NOT NULL"
             Filter.REJECTED -> "i.moderation_state = 'REJECTED' AND i.removed_at_provider_at IS NULL"
         }
         val rows = jdbc.query(
@@ -394,8 +374,6 @@ class ReplyStore(private val jdbc: NamedParameterJdbcTemplate) {
                    r.content_purged_at IS NOT NULL AS content_purged, r.review_created_at, r.review_updated_at, r.reply_status,
                    i.id AS reply_id, i.body AS reply_body, i.occurred_at AS reply_at, i.moderation_state, i.policy_violation,
                    i.removed_at_provider_at AS reply_removed_at,
-                   d.id AS draft_id, d.organization_id AS draft_org, d.body AS draft_body, d.status AS draft_status,
-                   d.approved_at AS draft_approved_at, d.updated_at AS draft_updated_at,
                    pub.id AS pub_id,
                    EXISTS (SELECT 1 FROM response_drafts pd WHERE pd.review_id = r.id AND pd.status = 'PUBLISHED') AS published_here
             FROM reviews r
@@ -410,7 +388,6 @@ class ReplyStore(private val jdbc: NamedParameterJdbcTemplate) {
                 ORDER BY x.removed_at_provider_at IS NULL DESC, x.occurred_at DESC NULLS LAST, x.updated_at DESC
                 LIMIT 1
             ) i ON true
-            LEFT JOIN response_drafts d ON d.review_id = r.id AND d.status IN ($OPEN_DRAFT)
             LEFT JOIN LATERAL (
                 SELECT id FROM response_publications WHERE review_id = r.id ORDER BY created_at DESC LIMIT 1
             ) pub ON true
@@ -441,12 +418,6 @@ class ReplyStore(private val jdbc: NamedParameterJdbcTemplate) {
                     CurrentReply(
                         rs.getString("reply_body"), rs.instant("reply_at"), rs.getString("moderation_state"),
                         rs.getString("policy_violation"), rs.instant("reply_removed_at"),
-                    )
-                },
-                draft = rs.uuid("draft_id")?.let {
-                    Draft(
-                        it, rs.uuid("draft_org")!!, reviewId, rs.getString("draft_body"), rs.getString("draft_status"),
-                        rs.instant("draft_approved_at"), rs.instant("draft_updated_at")!!,
                     )
                 },
                 latestPublication = null,
@@ -484,19 +455,17 @@ class ReplyStore(private val jdbc: NamedParameterJdbcTemplate) {
         )
     }
 
-    data class Counts(val unanswered: Int, val openDrafts: Int, val approved: Int, val inFlight: Int, val failedLast7Days: Int)
+    data class Counts(val unanswered: Int, val inFlight: Int, val failedLast7Days: Int)
 
     fun counts(): Counts = jdbc.query(
         """
         SELECT (SELECT count(*) FROM reviews WHERE reply_status = 'UNANSWERED') AS unanswered,
-               (SELECT count(*) FROM response_drafts WHERE status IN ($OPEN_DRAFT)) AS open_drafts,
-               (SELECT count(*) FROM response_drafts WHERE status = 'APPROVED') AS approved,
                (SELECT count(*) FROM response_publications WHERE status IN ('QUEUED', 'IN_PROGRESS')) AS in_flight,
                (SELECT count(*) FROM response_publications WHERE status = 'FAILED' AND updated_at > now() - interval '7 days') AS failed
         """.trimIndent(),
         params(),
     ) { rs, _ ->
-        Counts(rs.getInt("unanswered"), rs.getInt("open_drafts"), rs.getInt("approved"), rs.getInt("in_flight"), rs.getInt("failed"))
+        Counts(rs.getInt("unanswered"), rs.getInt("in_flight"), rs.getInt("failed"))
     }.single()
 
     private fun ResultSet.uuid(column: String): UUID? = getObject(column, UUID::class.java)

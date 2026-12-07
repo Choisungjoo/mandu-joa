@@ -219,3 +219,4 @@ Steps, each on its own branch and merged after the full check:
 ## Amendments
 
 - **2026-12-06 (Stage 3):** the OAuth `state` and PKCE verifier live in a new table `oauth_states` (V9): one row per started connection, consumed once by the callback, expiring after 10 minutes; used and expired rows are deleted by cleanup. A table rather than the HTTP session keeps the flow working across app restarts and instances and keeps failures inspectable. The API table also lists Account Management `accounts.get`, which `checkConnection` has used since Stage 2.
+- **2026-12-08 (ADR [0007](0007-one-click-publish.md)):** §5's two explicit actions (approve, then publish) become one: pressing Publish next to the exact text, which records the text as an approved draft and queues it in one step. Drafts are no longer shown or saved on screen; the draft endpoints and the Approve step are removed. Delete reply keeps its confirmation.

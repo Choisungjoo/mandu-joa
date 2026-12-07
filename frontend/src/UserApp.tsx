@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
 import { ConnectionsCard } from './ConnectionsCard';
 import { RepliesCard } from './RepliesCard';
 import { TopBar } from './TopBar';
@@ -11,7 +11,7 @@ type Screen = 'connections' | 'replies';
 
 const SCREENS: { id: Screen; path: string; label: string; intro: string }[] = [
   { id: 'connections', path: '/app/connections', label: 'Connections', intro: 'Connected accounts, what is synced and when.' },
-  { id: 'replies', path: '/app/replies', label: 'Replies', intro: 'Draft, approve and publish replies to reviews.' },
+  { id: 'replies', path: '/app/replies', label: 'Replies', intro: 'Write a reply and publish it to the review.' },
 ];
 
 const CONNECTIONS_URL = '/api/sync/connections';
@@ -41,6 +41,11 @@ export function UserApp() {
   const [autoRefresh, setAutoRefresh] = useState(readAutoRefresh);
   // Bumped after every load, so the Replies screen refreshes with the Refresh button and the timer.
   const [loads, setLoads] = useState(0);
+  // True while the Replies screen holds a reply that is not published (ADR 0007).
+  const unsentReply = useRef(false);
+  const onUnsentChange = useCallback((unsent: boolean) => {
+    unsentReply.current = unsent;
+  }, []);
 
   useEffect(() => {
     // /app/ opens the first screen under its own address; the query (?oauth=...) is kept.
@@ -89,6 +94,7 @@ export function UserApp() {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     if (target.id === screen) return;
+    if (unsentReply.current && !window.confirm("You have a reply that isn't published. Leave and discard it?")) return;
     window.history.pushState(null, '', target.path);
     setScreen(target.id);
   }
@@ -140,7 +146,7 @@ export function UserApp() {
           ? <ConnectionsCard connections={connections} onChange={load} />
           : !error && <p className="muted">Loading…</p>)}
         {/* The Replies card loads and reloads itself after each action. */}
-        {screen === 'replies' && <RepliesCard refreshKey={loads} onChange={noChange} />}
+        {screen === 'replies' && <RepliesCard refreshKey={loads} onChange={noChange} onUnsentChange={onUnsentChange} />}
       </div>
     </main>
   );

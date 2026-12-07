@@ -115,12 +115,6 @@ class GoogleReplyFlowTest(
             """.trimIndent(),
             UUID::class.java, accountId, reviewId,
         )!!
-
-        fun approved(review: UUID, text: String = TEXT): UUID {
-            val draft = replies.saveDraft(review, text, request).draft!!.id
-            replies.approve(draft, text, request)
-            return draft
-        }
     }
 
     @BeforeEach
@@ -151,10 +145,10 @@ class GoogleReplyFlowTest(
     )
 
     @Test
-    fun `an approved reply is sent with PUT and stored with Google's moderation state`() {
+    fun `a published reply is sent with PUT and stored with Google's moderation state`() {
         val f = Fixture()
         val review = f.review("AbFvOqkR2")
-        val outcome = replies.publish(f.approved(review), TEXT, request)
+        val outcome = replies.publishText(review, TEXT, request)
 
         assertThat(outcome.status).isEqualTo(PublishOutcome.Status.SUCCEEDED)
         server.verify(
@@ -176,7 +170,7 @@ class GoogleReplyFlowTest(
         val f = Fixture()
         server.on(put(urlPathMatching(REPLY_PATH)), error(403))
 
-        val outcome = replies.publish(f.approved(f.review("AbFvOqkR2")), TEXT, request)
+        val outcome = replies.publishText(f.review("AbFvOqkR2"), TEXT, request)
         assertThat(outcome.status).isEqualTo(PublishOutcome.Status.FAILED)
         assertThat(publication(outcome.publication!!.id))
             .containsEntry("status", "FAILED")
@@ -188,12 +182,12 @@ class GoogleReplyFlowTest(
     fun `server errors and rate limits are retried, rate limits after Retry-After`() {
         val f = Fixture()
         server.on(put(urlPathMatching(REPLY_PATH)), error(500))
-        val failed = replies.publish(f.approved(f.review("AbFvOqkR2")), TEXT, request)
+        val failed = replies.publishText(f.review("AbFvOqkR2"), TEXT, request)
         assertThat(failed.status).isEqualTo(PublishOutcome.Status.RETRYING)
         assertThat(publication(failed.publication!!.id)).containsEntry("last_error_code", "TRANSIENT HTTP 500")
 
         server.on(put(urlPathMatching("/v4/accounts/[0-9]+/locations/9001/reviews/AbFvOqkR1/reply")), error(429))
-        val limited = replies.publish(f.approved(f.review("AbFvOqkR1")), TEXT, request)
+        val limited = replies.publishText(f.review("AbFvOqkR1"), TEXT, request)
         assertThat(limited.status).isEqualTo(PublishOutcome.Status.RETRYING)
         assertThat(limited.publication!!.nextAttemptAt).isCloseTo(Instant.now().plusSeconds(30), within(5, ChronoUnit.SECONDS))
         assertThat(limited.publication!!.lastErrorCode).isEqualTo("RATE_LIMITED HTTP 429")
@@ -208,7 +202,7 @@ class GoogleReplyFlowTest(
         val f = Fixture()
         server.on(put(urlPathMatching(REPLY_PATH)).withHeader("Authorization", equalTo("Bearer ya29.old")), error(401))
 
-        val outcome = replies.publish(f.approved(f.review("AbFvOqkR2")), TEXT, request)
+        val outcome = replies.publishText(f.review("AbFvOqkR2"), TEXT, request)
         assertThat(outcome.status).isEqualTo(PublishOutcome.Status.SUCCEEDED)
         assertThat(server.countRequestsMatching(postRequestedFor(urlPathEqualTo("/token")).build()).count).isEqualTo(1)
         server.verify(1, putRequestedFor(urlPathMatching(REPLY_PATH)).withHeader("Authorization", equalTo("Bearer ya29.fake-access-token-2")))
@@ -219,7 +213,7 @@ class GoogleReplyFlowTest(
     fun `a published reply is deleted with DELETE`() {
         val f = Fixture()
         val review = f.review("AbFvOqkR2")
-        replies.publish(f.approved(review), TEXT, request)
+        replies.publishText(review, TEXT, request)
 
         val outcome = replies.deleteReply(review, request)
         assertThat(outcome.status).isEqualTo(PublishOutcome.Status.SUCCEEDED)
@@ -242,7 +236,7 @@ class GoogleReplyFlowTest(
             UUID::class.java, f.accountId,
         )!!
 
-        val outcome = replies.publish(f.approved(review), TEXT, request)
+        val outcome = replies.publishText(review, TEXT, request)
         assertThat(outcome.status).isEqualTo(PublishOutcome.Status.REFUSED)
         assertThat(outcome.message).contains("not verified")
         server.verify(0, putRequestedFor(urlPathMatching("/v4/.*")))
