@@ -1,6 +1,6 @@
 # 0007. Replies without drafts: publish in one click
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-08
 - **Ticket:** 4 — follow-up from the owner's review of the Replies screen
 - **Plan:** [docs/plans/0007-one-click-publish.md](../plans/0007-one-click-publish.md)

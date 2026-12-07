@@ -1,6 +1,6 @@
 # Plan 0007. Replies without drafts: publish in one click
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-08
 - **ADR:** [0007](../decisions/0007-one-click-publish.md)
 - **Ticket:** 4 — Stage 6 (follow-up to Stages 1–5 of ADR 0006)
