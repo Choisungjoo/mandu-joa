@@ -12,10 +12,10 @@
     </parent>
 
     <groupId>com.example</groupId>
-    <artifactId>helloworld</artifactId>
+    <artifactId>mandujoa</artifactId>
     <version>0.0.1-SNAPSHOT</version>
-    <name>helloworld</name>
-    <description>A simple Spring Boot HelloWorld application</description>
+    <name>mandujoa</name>
+    <description>Mandujoa: syncs business-profile reviews and publishes replies a person approved</description>
 
     <properties>
         <java.version>17</java.version>
