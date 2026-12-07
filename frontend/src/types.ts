@@ -1,4 +1,4 @@
-// Mirrors com.example.helloworld.application.status.DatabaseStatus (served by /api/status/database).
+// Mirrors com.example.mandujoa.application.status.DatabaseStatus (served by /api/status/database).
 
 export type Health = 'OK' | 'WARNING' | 'DOWN';
 
@@ -87,7 +87,7 @@ export interface Sync {
   recentErrors: RecentError[];
 }
 
-// Mirrors com.example.helloworld.application.sync.ConnectionsView (served by /api/sync/connections).
+// Mirrors com.example.mandujoa.application.sync.ConnectionsView (served by /api/sync/connections).
 
 export interface AccountRow {
   id: string;
@@ -172,7 +172,7 @@ export interface DatabaseStatus {
   recentActivity: Activity[];
 }
 
-// Mirrors com.example.helloworld.application.replies.RepliesView (served by /api/replies, ADR 0006).
+// Mirrors com.example.mandujoa.application.replies.RepliesView (served by /api/replies, ADR 0006).
 
 export type DraftStatus = 'DRAFT' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'PUBLISHED' | 'SUPERSEDED' | 'DISCARDED';
 export type PublicationStatus = 'QUEUED' | 'IN_PROGRESS' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED';
