@@ -38,8 +38,12 @@ enum class ReplyFilter(internal val store: ReplyStore.Filter) {
     }
 }
 
-/** The Replies card: publish mode, counts, recent reviews with their reply state, and recent publications. */
+/**
+ * The Replies card: each location's rating and review count from its provider (ADR 0008), publish
+ * mode, counts, recent reviews with their reply state, and recent publications.
+ */
 data class RepliesView(
+    val locations: List<ReplyStore.LocationRating>,
     val publishMode: String,
     /** Why nothing can be published right now for each provider, when that is the case. */
     val publishRefusals: Map<String, String>,
@@ -106,6 +110,7 @@ class ReplyService(
         val rows = store.replyRows(filter.store, limit)
         val refusals = registry.codes.mapNotNull { code -> policy.refusal(code)?.let { code to it } }.toMap()
         return RepliesView(
+            locations = store.locationRatings(),
             publishMode = policy.mode.value,
             publishRefusals = refusals,
             maxReplyBytes = MAX_REPLY_BYTES,

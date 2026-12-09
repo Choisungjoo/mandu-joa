@@ -3,6 +3,7 @@ package com.example.mandujoa.persistence.sync
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
 import org.springframework.stereotype.Repository
+import java.math.BigDecimal
 import java.sql.ResultSet
 import java.time.Instant
 import java.util.UUID
@@ -268,6 +269,18 @@ class SyncStore(private val jdbc: NamedParameterJdbcTemplate) {
             WHERE id = :id AND status <> 'DISCONNECTED'
             """.trimIndent(),
             params("id" to accountId, "status" to status),
+        )
+    }
+
+    /** The provider's figures for the whole location (ADR 0008), with the time they arrived. */
+    fun saveReviewSummary(locationId: UUID, averageRating: BigDecimal?, totalReviewCount: Int?) {
+        jdbc.update(
+            """
+            UPDATE business_locations SET average_rating = :average, total_review_count = :total,
+                review_summary_fetched_at = now(), updated_at = now(), version = version + 1
+            WHERE id = :id
+            """.trimIndent(),
+            params("id" to locationId, "average" to averageRating, "total" to totalReviewCount),
         )
     }
 

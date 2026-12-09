@@ -240,7 +240,20 @@ export interface PublicationRow {
 
 export type ReplyFilter = 'ALL' | 'UNANSWERED' | 'REJECTED';
 
+// Mirrors ReplyStore.LocationRating: the provider's own figures for a location (ADR 0008).
+export interface LocationRating {
+  locationId: string;
+  name: string | null;
+  providerCode: string;
+  averageRating: number | null;
+  totalReviewCount: number | null;
+  fetchedAt: string | null;
+  hasVoiceOfMerchant: boolean;
+  voiceOfMerchantReason: string | null;
+}
+
 export interface Replies {
+  locations: LocationRating[];
   publishMode: string;
   publishRefusals: Record<string, string>;
   maxReplyBytes: number;

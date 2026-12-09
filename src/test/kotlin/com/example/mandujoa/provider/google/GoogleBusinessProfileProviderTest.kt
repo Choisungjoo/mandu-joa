@@ -34,6 +34,8 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import java.time.Duration
+import com.example.mandujoa.provider.ReviewSummary
+import java.math.BigDecimal
 import java.time.Instant
 import java.util.UUID
 
@@ -162,6 +164,18 @@ class GoogleBusinessProfileProviderTest {
         val second = google.listReviews(gangnam, first.nextPageToken, Instant.parse("2026-11-29T00:00:00Z"))
         assertThat(second.items).isEmpty()
         assertThat(second.isLast).isTrue()
+    }
+
+    @Test
+    fun `every reviews page carries the location's own average and count, also when the listing stops early`() {
+        stubReviews()
+        val expected = ReviewSummary(BigDecimal("3.00"), 6)
+
+        val first = google.listReviews(gangnam, null, null)
+        assertThat(first.reviewSummary).isEqualTo(expected)
+        assertThat(google.listReviews(gangnam, first.nextPageToken, null).reviewSummary).isEqualTo(expected)
+        // Two reviews returned, but the figures are Google's for all six.
+        assertThat(google.listReviews(gangnam, null, Instant.parse("2026-11-29T08:00:00Z")).reviewSummary).isEqualTo(expected)
     }
 
     // --- Replies -----------------------------------------------------------------------------

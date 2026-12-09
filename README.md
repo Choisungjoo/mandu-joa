@@ -8,7 +8,7 @@ The platform connects to external providers and polls them for new and updated r
 ![Kotlin](https://img.shields.io/badge/Kotlin-1.9-7F52FF)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5-6DB33F)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-336791)
-![Flyway](https://img.shields.io/badge/Flyway-V1–V9-CC0200)
+![Flyway](https://img.shields.io/badge/Flyway-V1–V10-CC0200)
 ![React](https://img.shields.io/badge/React-TypeScript-61DAFB)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED)
 
@@ -41,9 +41,9 @@ Every accepted decision is an ADR in [`docs/decisions`](docs/decisions), and the
 
 | Area | What it does | Status |
 |---|---|---|
-| Persistence | PostgreSQL schema managed by versioned Flyway migrations (V1–V9) | ✅ Done |
+| Persistence | PostgreSQL schema managed by versioned Flyway migrations (V1–V10) | ✅ Done |
 | Deduplication | Unique keys on provider IDs plus `INSERT … ON CONFLICT` upserts | ✅ Done |
-| Retention | Daily purge of expired provider content and old operational data; every run recorded | ✅ Done |
+| Retention | Daily purge of expired provider content (including each location's rating and review count) and old operational data; every run recorded | ✅ Done |
 | Audit trail | Append-only `audit_events`; user actions and job outcomes | ✅ Done |
 | User screens | `/app/connections` (accounts, sync state, Connect Google) and `/app/replies` (write a reply and publish it in one press), one address per screen | ✅ Done |
 | Status screen | Operators only: DB health, migrations, tables, retention, sync, recent activity | ✅ Done |
@@ -53,6 +53,7 @@ Every accepted decision is an ADR in [`docs/decisions`](docs/decisions), and the
 | Polling engine | 15-minute default, pagination, initial + incremental sync, backoff, no overlapping runs | ✅ Done |
 | Manual sync | "Sync now" and "Test connection" on the Connections screen, audited | ✅ Done |
 | Google Business Profile | OAuth 2.0 with PKCE, encrypted tokens, discovery, review sync, owner replies (ADR 0006); proven against a fake Google, real publishing stays off until login | ✅ Done |
+| Location rating | Each location's average rating and total review count, exactly as Google reports them, at the top of Replies; cleared after 30 days without a sync (ADR 0008) | ✅ Done |
 | Replies | Write → Publish in one press (that press is the approval, ADR 0007), delete with a confirmation, retries with the same idempotency key, every step audited | ✅ Done |
 | Review dashboard | Inbox, filters, draft editor, approval before publishing | 🚧 Planned |
 | Security | Login for the dashboard and APIs (today manual actions are recorded as `anonymous`) | 🚧 Planned |
@@ -161,6 +162,9 @@ config      usable from any layer
 | V5 | `audit_events` | Append-only record of who did what, and when |
 | V6 | `MOCK` provider row, `connected_accounts.last_checked_at` | Mock provider and connection checks |
 | V7 | `interactions.external_review_id` | Links a reply to its review even if the reply arrives first |
+| V8 | `oauth_credentials`, `response_publications.kind`, `business_locations.has_voice_of_merchant`, `interactions.moderation_state` | Encrypted Google tokens, reply deletes, location verification, Google's moderation of replies |
+| V9 | `oauth_states` | One-time OAuth `state` and PKCE verifier for each connection attempt |
+| V10 | `business_locations.average_rating`, `total_review_count`, `review_summary_fetched_at` | Each location's rating and review count as the provider reports them (ADR 0008) |
 
 Each record keeps the provider's own identifiers next to the normalized fields, so one organization can manage many accounts and locations on many providers.
 
@@ -188,15 +192,15 @@ src/main/kotlin ┘
     job/          RetentionScheduler, PollingScheduler
     config/       RetentionProperties, PollingProperties, ProfileSafetyCheck
 src/main/resources/
-    db/migration/                 V1 – V9
+    db/migration/                 V1 – V10
     application.properties        shared settings
     application-{dev,staging,prod}.properties
 src/test/{java,kotlin}/           real PostgreSQL via Testcontainers, ArchUnit
 frontend/                         React + TypeScript: user screens (/app/) and status screen (/status/), built into the jar
 compose.yaml · Dockerfile · nginx/default.conf · nginx/dev/ (dev-only routes)
 test-google/mappings/            the fake Google served in dev (WireMock), with the test fixtures
-docs/decisions/                   ADR 0001 – 0007
-docs/plans/                       Plan 0007 (one plan per ADR from 0007 on)
+docs/decisions/                   ADR 0001 – 0008
+docs/plans/                       Plans 0007 – 0008 (one plan per ADR from 0007 on)
 docs/architecture.md              how to add a provider, job, endpoint, table, setting, screen or test
 docs/inspection.md                the baseline review from Ticket 1
 ```

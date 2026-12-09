@@ -34,6 +34,7 @@ import org.springframework.context.annotation.Import
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
+import java.math.BigDecimal
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
@@ -231,6 +232,42 @@ class GoogleSyncEngineTest(
         assertThat(again.counts.updated).isEqualTo(6)
         assertThat(f.count(reviews)).isEqualTo(6)
         assertThat(f.count(replies)).isEqualTo(3)
+    }
+
+    @Test
+    fun `a review sync stores Google's average and count on the location, and a failed one keeps them`() {
+        val f = Fixture()
+        f.sync(f.locationsConfig)
+        val summary = """
+            SELECT average_rating, total_review_count, review_summary_fetched_at FROM business_locations
+            WHERE connected_account_id = ? AND external_location_id = 'locations/9001'
+        """.trimIndent()
+        assertThat(jdbc.queryForMap(summary, f.accountId)["review_summary_fetched_at"]).isNull()
+
+        assertThat(f.syncReviews().status).isEqualTo(SyncResult.Status.SUCCEEDED)
+        val stored = jdbc.queryForMap(summary, f.accountId)
+        assertThat(stored["average_rating"]).isEqualTo(BigDecimal("3.00"))
+        assertThat(stored["total_review_count"]).isEqualTo(6)
+        assertThat(stored["review_summary_fetched_at"]).isNotNull()
+
+        // Google's figures, not ours: a page that reports more than the reviews we hold is stored as sent.
+        jdbc.update("UPDATE sync_cursors SET high_watermark = NULL WHERE polling_configuration_id = ?", f.reviewsConfig()["id"])
+        // Google sends the same figures on every page of a listing.
+        stubReviewsPage1(edited("reviews-list-page1.json") { it.put("averageRating", 4.26).put("totalReviewCount", 128) })
+        server.on(get(urlPathMatching(REVIEWS_PATH)).withQueryParam("pageToken", equalTo("rev-page-2")),
+            edited("reviews-list-page2.json") { it.put("averageRating", 4.26).put("totalReviewCount", 128) })
+        f.syncReviews()
+        jdbc.queryForMap(summary, f.accountId).let {
+            assertThat(it["average_rating"]).isEqualTo(BigDecimal("4.26"))
+            assertThat(it["total_review_count"]).isEqualTo(128)
+        }
+
+        stubReviewsPage1(error(500))
+        assertThat(f.syncReviews().status).isEqualTo(SyncResult.Status.FAILED)
+        jdbc.queryForMap(summary, f.accountId).let {
+            assertThat(it["average_rating"]).isEqualTo(BigDecimal("4.26"))
+            assertThat(it["total_review_count"]).isEqualTo(128)
+        }
     }
 
     @Test

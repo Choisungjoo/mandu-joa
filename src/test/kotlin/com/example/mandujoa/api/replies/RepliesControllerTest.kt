@@ -23,6 +23,10 @@ import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
 import org.springframework.test.web.servlet.put
+import org.hamcrest.Matchers.hasItem
+import org.hamcrest.Matchers.notNullValue
+import org.hamcrest.Matchers.nullValue
+import java.math.BigDecimal
 import java.util.UUID
 
 /** The Replies card's endpoints and their status codes (ADR 0006, sections 5 and 7; ADR 0007). */
@@ -121,6 +125,39 @@ class RepliesControllerTest(
             jsonPath("$.counts.unanswered") { exists() }
             jsonPath("$.reviews[0].review.replyStatus") { value("UNANSWERED") }
             jsonPath("$.reviews[0].publishBlockedReason") { doesNotExist() }
+        }
+    }
+
+    @Test
+    fun `the card shows each location's average and count from its provider, and nothing after retention`() {
+        val review = review()
+        val location = jdbc.queryForMap(
+            """
+            SELECT l.id, l.average_rating, l.total_review_count FROM reviews r JOIN business_locations l ON l.id = r.location_id
+            WHERE r.id = ?
+            """.trimIndent(),
+            review,
+        )
+        val id = location["id"]
+        val path = "$.locations[?(@.locationId == '$id')]"
+        assertThat(location["total_review_count"]).isNotNull()
+        mvc.get("/api/replies").andExpect {
+            status { isOk() }
+            jsonPath("$path.averageRating") { value(hasItem((location["average_rating"] as BigDecimal).toDouble())) }
+            jsonPath("$path.totalReviewCount") { value(hasItem(location["total_review_count"])) }
+            jsonPath("$path.fetchedAt") { value(hasItem(notNullValue())) }
+            jsonPath("$path.hasVoiceOfMerchant") { value(hasItem(true)) }
+        }
+
+        // What the retention run leaves after 30 days.
+        jdbc.update(
+            "UPDATE business_locations SET average_rating = NULL, total_review_count = NULL, review_summary_fetched_at = NULL WHERE id = ?",
+            id,
+        )
+        mvc.get("/api/replies").andExpect {
+            jsonPath("$path.averageRating") { value(hasItem(nullValue())) }
+            jsonPath("$path.totalReviewCount") { value(hasItem(nullValue())) }
+            jsonPath("$path.fetchedAt") { value(hasItem(nullValue())) }
         }
     }
 }
