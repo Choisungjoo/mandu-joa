@@ -10,6 +10,7 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import java.math.BigDecimal;
 import java.time.Instant;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
@@ -81,6 +82,17 @@ public class BusinessLocation extends BaseEntity {
     @Column(name = "voice_of_merchant_reason", length = 100)
     private String voiceOfMerchantReason;
 
+    // ADR 0008 (V10): the provider's figures for the whole location. Written and purged only by SQL
+    // (SyncStore, RetentionService), so a JPA save never writes back an older value.
+    @Column(name = "average_rating", precision = 3, scale = 2, insertable = false, updatable = false)
+    private BigDecimal averageRating;
+
+    @Column(name = "total_review_count", insertable = false, updatable = false)
+    private Integer totalReviewCount;
+
+    @Column(name = "review_summary_fetched_at", insertable = false, updatable = false)
+    private Instant reviewSummaryFetchedAt;
+
     protected BusinessLocation() {}
 
     public BusinessLocation(Organization organization, ConnectedAccount connectedAccount, String externalLocationId) {
@@ -120,4 +132,7 @@ public class BusinessLocation extends BaseEntity {
     public void setVoiceOfMerchant(boolean voiceOfMerchant) { this.voiceOfMerchant = voiceOfMerchant; }
     public @Nullable String getVoiceOfMerchantReason() { return voiceOfMerchantReason; }
     public void setVoiceOfMerchantReason(String reason) { this.voiceOfMerchantReason = reason; }
+    public @Nullable BigDecimal getAverageRating() { return averageRating; }
+    public @Nullable Integer getTotalReviewCount() { return totalReviewCount; }
+    public @Nullable Instant getReviewSummaryFetchedAt() { return reviewSummaryFetchedAt; }
 }

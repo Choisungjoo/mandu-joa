@@ -151,6 +151,10 @@ button:focus-visible, a.button:focus-visible, input:focus-visible { outline: 2px
 .stats dt { color: var(--muted); font-size: .8rem; }
 .stats dd { margin: 2px 0 0; font-weight: 600; overflow-wrap: anywhere; }
 
+.location-ratings { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.location-ratings li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.rating-figure { font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+
 .pool-label { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-size: .9rem; margin-bottom: 6px; }
 .meter { display: flex; height: 10px; border-radius: 999px; background: var(--bg); overflow: hidden; border: 1px solid var(--border); }
 .meter-active { background: var(--accent); }

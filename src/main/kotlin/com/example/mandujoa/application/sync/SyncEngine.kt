@@ -162,6 +162,8 @@ class SyncEngine(
             tx.executeWithoutResult {
                 if (!store.renew(context.configurationId, owner, props.leaseSeconds)) throw LeaseLost()
                 val stored = page.items.fold(Counts()) { counts, item -> counts + store(provider, context, item, progress) }
+                // Every reviews page carries the location's own figures; the latest one wins (ADR 0008).
+                if (context.resourceType == REVIEWS) page.reviewSummary?.let { store.saveReviewSummary(context.locationId!!, it.averageRating, it.totalReviewCount) }
                 store.savePageToken(context.configurationId, page.nextPageToken)
                 progress.counts += stored
             }

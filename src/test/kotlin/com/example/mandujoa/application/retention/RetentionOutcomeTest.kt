@@ -1,6 +1,13 @@
 package com.example.mandujoa.application.retention
 
 import com.example.mandujoa.PostgresTestConfiguration
+import com.example.mandujoa.persistence.integration.BusinessLocation
+import com.example.mandujoa.persistence.integration.BusinessLocationRepository
+import com.example.mandujoa.persistence.integration.ConnectedAccount
+import com.example.mandujoa.persistence.integration.ConnectedAccountRepository
+import com.example.mandujoa.persistence.integration.IntegrationProvider
+import com.example.mandujoa.persistence.organization.Organization
+import com.example.mandujoa.persistence.organization.OrganizationRepository
 import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers.hasItem
 import org.junit.jupiter.api.Test
@@ -11,6 +18,10 @@ import org.springframework.context.annotation.Import
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.get
+import java.math.BigDecimal
+import java.time.Duration
+import java.time.Instant
+import java.util.UUID
 import javax.sql.DataSource
 
 /**
@@ -22,6 +33,9 @@ import javax.sql.DataSource
 @Import(PostgresTestConfiguration::class)
 class RetentionOutcomeTest(
     @Autowired private val retention: RetentionService,
+    @Autowired private val organizations: OrganizationRepository,
+    @Autowired private val accounts: ConnectedAccountRepository,
+    @Autowired private val locations: BusinessLocationRepository,
     @Autowired private val jdbc: JdbcTemplate,
     @Autowired private val dataSource: DataSource,
     @Autowired private val mvc: MockMvc,
@@ -54,6 +68,46 @@ class RetentionOutcomeTest(
             jsonPath("$.recentActivity[0].action") { value(RetentionService.COMPLETED) }
             jsonPath("$.recentActivity[0].actorLabel") { value("system") }
         }
+    }
+
+    /** A Google location whose figures (ADR 0008) arrived [daysAgo] days ago. */
+    private fun ratedLocation(daysAgo: Long, disconnectedDaysAgo: Long? = null): UUID {
+        val slug = "ret-${UUID.randomUUID()}"
+        val org = organizations.save(Organization("Org $slug", slug))
+        val account = accounts.save(ConnectedAccount(org, IntegrationProvider.GOOGLE_BUSINESS_PROFILE, "accounts/$slug").apply {
+            disconnectedDaysAgo?.let { disconnect(Instant.now().minus(Duration.ofDays(it))) }
+        })
+        val location = locations.save(BusinessLocation(org, account, "locations/$slug"))
+        jdbc.update(
+            """
+            UPDATE business_locations SET average_rating = 4.30, total_review_count = 128,
+                review_summary_fetched_at = now() - make_interval(days => ?) WHERE id = ?
+            """.trimIndent(),
+            daysAgo.toInt(), location.id,
+        )
+        return location.id
+    }
+
+    private fun figures(locationId: UUID): Map<String, Any?> = jdbc.queryForMap(
+        "SELECT average_rating, total_review_count, review_summary_fetched_at FROM business_locations WHERE id = ?", locationId,
+    )
+
+    @Test
+    fun `a location's average and count from Google are cleared after 30 days and counted`() {
+        val stale = ratedLocation(daysAgo = 31)
+        val fresh = ratedLocation(daysAgo = 29)
+        val disconnected = ratedLocation(daysAgo = 1, disconnectedDaysAgo = 1)
+
+        val report = retention.run()
+
+        assertThat(figures(stale).values).containsOnlyNulls()
+        assertThat(figures(disconnected).values).containsOnlyNulls()
+        figures(fresh).let {
+            assertThat(it["average_rating"]).isEqualTo(BigDecimal("4.30"))
+            assertThat(it["total_review_count"]).isEqualTo(128)
+        }
+        assertThat(report.ratingSummaries()).isGreaterThanOrEqualTo(2)
+        assertThat(latestRetentionEvent().changes).contains("\"ratingSummaries\"")
     }
 
     @Test

@@ -1,6 +1,6 @@
 # Plan 0008. Each location's average rating and total review count
 
-- **Status:** Accepted
+- **Status:** Accepted; implemented in Ticket 4 Stage 7 (tag `adr-0008`)
 - **Date:** 2026-12-10
 - **ADR:** [0008](../decisions/0008-location-rating-summary.md)
 - **Ticket:** 4 — Stage 7 (a gap found after sign-off)
@@ -18,7 +18,7 @@ One Stage, because the provider, the database, the retention run and the screen 
 ### 2. Database and sync
 
 - `V10__location_rating_summary.sql`: the three columns of ADR §3 with their checks.
-- `SyncStore.saveReviewSummary(locationId, summary, fetchedAt)`; `SyncEngine` calls it for the first page of a `REVIEWS` run, in that page's transaction.
+- `SyncStore.saveReviewSummary(locationId, averageRating, totalReviewCount)`; `SyncEngine` calls it for every page of a `REVIEWS` run that carries the figures, in that page's transaction (every page carries the same figures, so the latest wins).
 
 ### 3. Retention
 

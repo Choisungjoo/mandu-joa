@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Card } from './Card';
 import { formatDate, formatRelative } from './format';
-import type { Publication, ReplyFilter, Replies, ReplyRow, ReviewReplyView } from './types';
+import type { LocationRating, Publication, ReplyFilter, Replies, ReplyRow, ReviewReplyView } from './types';
 
 // The Replies card (ADR 0006, sections 5 and 7; ADR 0007): write a reply and press Publish; that one
 // press, next to the exact text, is the approval. Delete reply asks for a confirmation first. Unsent
@@ -29,6 +29,41 @@ function label(value: string): string {
 
 function stars(rating: number | null): string {
   return rating == null ? 'no rating' : '★'.repeat(rating) + '☆'.repeat(5 - rating);
+}
+
+const PROVIDER_NAME: Record<string, string> = { GOOGLE_BUSINESS_PROFILE: 'Google', MOCK: 'the mock provider' };
+
+/**
+ * One location's average rating and review count, exactly as its provider reports them for the
+ * whole location (ADR 0008); never worked out from the reviews listed below.
+ */
+function LocationRatingLine({ location: l }: { location: LocationRating }) {
+  const provider = PROVIDER_NAME[l.providerCode] ?? label(l.providerCode);
+  const name = l.name ?? 'Unnamed location';
+  if (!l.hasVoiceOfMerchant) {
+    return (
+      <li>
+        <strong>{name}</strong>{' '}
+        <span className="muted">Not verified at {provider}{l.voiceOfMerchantReason ? ` (${l.voiceOfMerchantReason})` : ''}: no rating</span>
+      </li>
+    );
+  }
+  if (l.fetchedAt == null || (l.averageRating == null && l.totalReviewCount == null)) {
+    return (
+      <li>
+        <strong>{name}</strong> <span className="muted">No rating from {provider} yet</span>
+      </li>
+    );
+  }
+  const count = l.totalReviewCount;
+  return (
+    <li>
+      <strong>{name}</strong>{' '}
+      <span className="rating-figure">★ {l.averageRating == null ? '—' : l.averageRating.toFixed(1)}</span>{' '}
+      <span className="rating-figure">{count == null ? '—' : count.toLocaleString()} {count === 1 ? 'review' : 'reviews'}</span>{' '}
+      <span className="muted small" title={formatDate(l.fetchedAt)}>on {provider} · updated {formatRelative(l.fetchedAt)}</span>
+    </li>
+  );
 }
 
 type Outcome = { status?: string; message?: string | null; publication?: Publication | null };
@@ -157,6 +192,11 @@ export function RepliesCard({ refreshKey, onChange, onUnsentChange }: {
 
   return (
     <Card title="Replies" wide>
+      {replies.locations.length > 0 && (
+        <ul className="location-ratings" aria-label="Rating and review count per location">
+          {replies.locations.map((l) => <LocationRatingLine key={l.locationId} location={l} />)}
+        </ul>
+      )}
       <div className="replies-head">
         <div className="connection-actions">
           <span className={`pill pill-${replies.publishMode === 'fake-only' ? 'warn' : 'bad'}`}>publishing: {replies.publishMode}</span>

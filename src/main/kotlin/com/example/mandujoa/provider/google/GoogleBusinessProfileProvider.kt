@@ -10,6 +10,7 @@ import com.example.mandujoa.provider.LocationSource
 import com.example.mandujoa.provider.OAuthConsent
 import com.example.mandujoa.provider.OAuthTokenSource
 import com.example.mandujoa.provider.Page
+import com.example.mandujoa.provider.ReviewSummary
 import com.example.mandujoa.provider.ProviderAccount
 import com.example.mandujoa.provider.ProviderException
 import com.example.mandujoa.provider.ProviderException.Category
@@ -130,16 +131,24 @@ class GoogleBusinessProfileProvider(
                 query("pageSize" to REVIEWS_PAGE_SIZE, "orderBy" to "updateTime desc", "pageToken" to pageToken),
             token(location.account),
         )
+        // Every page carries the whole location's figures (ADR 0008), also when the listing stops early.
+        val summary = reviewSummary(body)
         val reviews = mutableListOf<ProviderReview>()
         for (node in body.path("reviews")) {
             val review = review(node)
             val changed = review.updatedAt ?: review.createdAt
             if (updatedSince != null && changed != null && changed.isBefore(updatedSince)) {
-                return Page(reviews, null)
+                return Page(reviews, null, summary)
             }
             reviews += review
         }
-        return Page(reviews, body.text("nextPageToken"))
+        return Page(reviews, body.text("nextPageToken"), summary)
+    }
+
+    private fun reviewSummary(body: JsonNode): ReviewSummary? {
+        val average = body.path("averageRating").takeIf { it.isNumber }?.asDouble()
+        val total = body.path("totalReviewCount").takeIf { it.isIntegralNumber }?.asInt()
+        return ReviewSummary.of(average, total).takeUnless { it.isEmpty }
     }
 
     private fun review(node: JsonNode): ProviderReview {

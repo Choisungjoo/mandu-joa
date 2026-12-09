@@ -1,6 +1,6 @@
 # 0008. Each location's average rating and total review count
 
-- **Status:** Accepted
+- **Status:** Accepted; implemented in Ticket 4 Stage 7 (tag `adr-0008`)
 - **Date:** 2026-12-10
 - **Ticket:** 4 — a gap found after sign-off: the requirement "retrieval of reviews, ratings, timestamps, and available response data" was met for each review, but not for the location as a whole
 - **Plan:** [docs/plans/0008-location-rating-summary.md](../plans/0008-location-rating-summary.md)

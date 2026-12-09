@@ -10,6 +10,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.assertj.core.api.InstanceOfAssertFactories
 import org.junit.jupiter.api.Test
 import java.time.Duration
+import com.example.mandujoa.provider.ReviewSummary
 import java.time.Instant
 
 class MockRemoteTest {
@@ -53,6 +54,18 @@ class MockRemoteTest {
         assertThat(second.items).hasSize(2)
         assertThat(second.isLast).isTrue()
         assertThat(allReviews().map { it.externalReviewId }).doesNotHaveDuplicates().hasSize(5)
+    }
+
+    @Test
+    fun `the mock reports its own average and count for the whole location on every page`() {
+        val all = allReviews()
+        val expected = ReviewSummary.of(all.mapNotNull { it.starRating }.average(), all.size)
+
+        val first = remote.listReviews(account, location, null, null)
+        assertThat(first.reviewSummary).isEqualTo(expected)
+        assertThat(remote.listReviews(account, location, first.nextPageToken, null).reviewSummary).isEqualTo(expected)
+        // An incremental listing returns fewer reviews but the same figures.
+        assertThat(remote.listReviews(account, location, null, Instant.now()).reviewSummary).isEqualTo(expected)
     }
 
     @Test

@@ -1,15 +1,45 @@
 package com.example.mandujoa.provider
 
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.Instant
 import java.util.UUID
 
-/** One page of provider results. A null [nextPageToken] means this is the last page. */
-data class Page<T>(val items: List<T>, val nextPageToken: String?) {
+/**
+ * One page of provider results. A null [nextPageToken] means this is the last page.
+ * [reviewSummary] is set only by [ReviewSource.listReviews], when the provider sends one (ADR 0008).
+ */
+data class Page<T>(val items: List<T>, val nextPageToken: String?, val reviewSummary: ReviewSummary? = null) {
     init {
         require(nextPageToken == null || nextPageToken.isNotBlank()) { "nextPageToken must be null or non-blank" }
     }
 
     val isLast: Boolean get() = nextPageToken == null
+}
+
+/**
+ * A location's average rating and total review count, as the provider itself reports them for the
+ * whole location (ADR 0008). Never computed from stored reviews: those are only a part of them.
+ */
+data class ReviewSummary(val averageRating: BigDecimal?, val totalReviewCount: Int?) {
+    init {
+        require(averageRating == null || (averageRating >= BigDecimal.ZERO && averageRating <= FIVE)) {
+            "averageRating must be 0 to 5, was $averageRating"
+        }
+        require(totalReviewCount == null || totalReviewCount >= 0) { "totalReviewCount must not be negative, was $totalReviewCount" }
+    }
+
+    val isEmpty: Boolean get() = averageRating == null && totalReviewCount == null
+
+    companion object {
+        private val FIVE = BigDecimal(5)
+
+        /** Keeps the provider's value, rounded to the two decimals the database stores. */
+        fun of(averageRating: Double?, totalReviewCount: Int?) = ReviewSummary(
+            averageRating?.let { BigDecimal.valueOf(it).setScale(2, RoundingMode.HALF_UP) },
+            totalReviewCount,
+        )
+    }
 }
 
 /** Resolved secrets for one account. Never logged: [toString] hides the values. */

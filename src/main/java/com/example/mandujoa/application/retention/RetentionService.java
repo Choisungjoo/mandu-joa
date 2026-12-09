@@ -18,7 +18,8 @@ import org.springframework.transaction.annotation.Transactional;
  * Applies data-retention rules.
  *
  * <p><b>Provider content</b> (review text, ratings, reviewer names and photos,
- * interaction bodies, location contact details, raw API payloads) is cleared
+ * interaction bodies, location contact details, raw API payloads, and each
+ * location's average rating and review count from ADR 0008) is cleared
  * when either:
  * <ul>
  *   <li>it has not been re-fetched from the provider within the provider's
@@ -49,9 +50,9 @@ public class RetentionService {
     public static final String FAILED = "retention.failed";
     public static final String SKIPPED = "retention.skipped";
 
-    public record Report(boolean ran, int locations, int reviews, int interactions,
+    public record Report(boolean ran, int locations, int reviews, int interactions, int ratingSummaries,
                          int syncErrors, int syncRuns, int auditEvents) {
-        static Report skipped() { return new Report(false, 0, 0, 0, 0, 0, 0); }
+        static Report skipped() { return new Report(false, 0, 0, 0, 0, 0, 0, 0); }
 
         /** What the run purged or deleted, keyed for the audit event and the status screen. */
         public Map<String, Integer> counts() {
@@ -59,6 +60,7 @@ public class RetentionService {
             counts.put("reviews", reviews);
             counts.put("interactions", interactions);
             counts.put("locations", locations);
+            counts.put("ratingSummaries", ratingSummaries);
             counts.put("syncErrors", syncErrors);
             counts.put("syncRuns", syncRuns);
             counts.put("auditEvents", auditEvents);
@@ -112,6 +114,24 @@ public class RetentionService {
                            AND a.disconnected_at <= now() - make_interval(days => p.disconnected_purge_days)))
             """;
 
+    // ADR 0008: the provider's average rating and review count expire on their own clock, the time
+    // they last arrived with a review sync, so a location that keeps syncing keeps them.
+    private static final String PURGE_RATING_SUMMARIES = """
+            UPDATE business_locations t SET
+                average_rating = NULL, total_review_count = NULL, review_summary_fetched_at = NULL,
+                updated_at = now(), version = t.version + 1
+            WHERE t.review_summary_fetched_at IS NOT NULL AND (
+              EXISTS (SELECT 1 FROM integration_providers p
+                      WHERE p.code = t.provider_code
+                        AND p.content_retention_days IS NOT NULL
+                        AND t.review_summary_fetched_at < now() - make_interval(days => p.content_retention_days))
+              OR EXISTS (SELECT 1 FROM connected_accounts a
+                         JOIN integration_providers p ON p.code = a.provider_code
+                         WHERE a.id = t.connected_account_id
+                           AND a.status = 'DISCONNECTED'
+                           AND a.disconnected_at <= now() - make_interval(days => p.disconnected_purge_days)))
+            """;
+
     private final JdbcTemplate jdbc;
     private final RetentionProperties props;
     private final AuditEventRepository auditEvents;
@@ -137,6 +157,7 @@ public class RetentionService {
         int reviews = jdbc.update(PURGE_REVIEWS);
         int interactions = jdbc.update(PURGE_INTERACTIONS);
         int locations = jdbc.update(PURGE_LOCATIONS);
+        int ratingSummaries = jdbc.update(PURGE_RATING_SUMMARIES);
 
         int syncErrors = jdbc.update(
                 "DELETE FROM sync_errors WHERE occurred_at < now() - make_interval(days => ?)",
@@ -148,7 +169,7 @@ public class RetentionService {
                 "DELETE FROM audit_events WHERE occurred_at < now() - make_interval(days => ?)",
                 props.auditEventDays());
 
-        var report = new Report(true, locations, reviews, interactions, syncErrors, syncRuns, auditEvents);
+        var report = new Report(true, locations, reviews, interactions, ratingSummaries, syncErrors, syncRuns, auditEvents);
         log.info("Retention run finished: {}", report);
         // Same transaction as the purge: the event exists only if the purge committed.
         record(COMPLETED, report.counts());

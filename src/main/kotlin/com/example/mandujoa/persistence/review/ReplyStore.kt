@@ -3,6 +3,7 @@ package com.example.mandujoa.persistence.review
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
 import org.springframework.stereotype.Repository
+import java.math.BigDecimal
 import java.sql.ResultSet
 import java.time.Instant
 import java.util.UUID
@@ -452,6 +453,38 @@ class ReplyStore(private val jdbc: NamedParameterJdbcTemplate) {
         PublicationRow(
             publicationRow(rs), rs.getString("provider_code"), rs.getString("location_name"),
             rs.getString("reviewer_display_name"), rs.getObject("star_rating")?.let { (it as Number).toInt() },
+        )
+    }
+
+    /** A location's figures from its provider (ADR 0008), for the line at the top of Replies. */
+    data class LocationRating(
+        val locationId: UUID,
+        val name: String?,
+        val providerCode: String,
+        val averageRating: BigDecimal?,
+        val totalReviewCount: Int?,
+        /** When the provider last sent the figures; null before the first review sync or after retention. */
+        val fetchedAt: Instant?,
+        val hasVoiceOfMerchant: Boolean,
+        val voiceOfMerchantReason: String?,
+    )
+
+    /** Active locations of accounts that are still connected. */
+    fun locationRatings(): List<LocationRating> = jdbc.query(
+        """
+        SELECT l.id, l.name, l.provider_code, l.average_rating, l.total_review_count, l.review_summary_fetched_at,
+               l.has_voice_of_merchant, l.voice_of_merchant_reason
+        FROM business_locations l
+        JOIN connected_accounts a ON a.id = l.connected_account_id
+        WHERE l.status = 'ACTIVE' AND a.status <> 'DISCONNECTED'
+        ORDER BY l.name NULLS LAST, l.id
+        """.trimIndent(),
+        params(),
+    ) { rs, _ ->
+        LocationRating(
+            rs.uuid("id")!!, rs.getString("name"), rs.getString("provider_code"),
+            rs.getBigDecimal("average_rating"), rs.getObject("total_review_count")?.let { (it as Number).toInt() },
+            rs.instant("review_summary_fetched_at"), rs.getBoolean("has_voice_of_merchant"), rs.getString("voice_of_merchant_reason"),
         )
     }
 

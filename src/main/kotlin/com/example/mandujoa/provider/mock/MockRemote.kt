@@ -2,6 +2,7 @@ package com.example.mandujoa.provider.mock
 
 import com.example.mandujoa.provider.ConnectionStatus
 import com.example.mandujoa.provider.Page
+import com.example.mandujoa.provider.ReviewSummary
 import com.example.mandujoa.provider.ProviderAuthorType
 import com.example.mandujoa.provider.ProviderException
 import com.example.mandujoa.provider.ProviderInteraction
@@ -90,7 +91,10 @@ class MockRemote(
         val visible = location.reviews
             .filter { updatedSince == null || !it.updatedAt.isBefore(updatedSince) }
             .sortedWith(compareBy({ it.updatedAt }, { it.id }))
-        return page(visible, pageToken) { r ->
+        // The fake platform's own figures for the whole location, as Google reports them (ADR 0008).
+        val all = location.reviews
+        val summary = ReviewSummary.of(all.map { it.rating }.average().takeIf { all.isNotEmpty() }, all.size)
+        return page(visible, pageToken, summary) { r ->
             ProviderReview(
                 externalReviewId = r.id,
                 externalResourceName = "locations/${location.id}/reviews/${r.id}",
@@ -267,13 +271,13 @@ class MockRemote(
         return lastTimestamp
     }
 
-    private fun <T, R> page(items: List<T>, pageToken: String?, map: (T) -> R): Page<R> {
+    private fun <T, R> page(items: List<T>, pageToken: String?, summary: ReviewSummary? = null, map: (T) -> R): Page<R> {
         val offset = pageToken?.removePrefix("offset:")?.toIntOrNull()
             ?: if (pageToken == null) 0 else throw ProviderException(
                 ProviderException.Category.PERMANENT, "Mock: invalid page token $pageToken", httpStatus = 400,
             )
         val slice = items.drop(offset).take(pageSize)
         val next = if (offset + pageSize < items.size) "offset:${offset + pageSize}" else null
-        return Page(slice.map(map), next)
+        return Page(slice.map(map), next, summary)
     }
 }
