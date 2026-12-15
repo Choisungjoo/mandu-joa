@@ -30,6 +30,7 @@ A business with several locations gets reviews on several platforms, and each pl
 | Ticket | Scope | Status | Tag |
 |---|---|---|---|
 | 1 | Review and extend the existing architecture: inspection, Kotlin, layers, profiles, documentation | ✅ Done | `ticket-1-done` |
+| 2 | PostgreSQL data foundation: Flyway migrations V1–V5 (organizations, providers, accounts, locations, reviews, interactions, drafts, publications, polling, append-only audit), duplicate-free upserts, 30-day retention, DB status screen | ✅ Done | `ticket-2-done` |
 | 3 | Pluggable polling integration engine: provider interface, mock provider, polling, manual sync | ✅ Done | `ticket-3-done` |
 | 4 | Google Business Profile integration: encrypted tokens, Google adapter, OAuth connection, reply flow, user screens at `/app/`, publish in one click | ✅ Done | `ticket-4-done` |
 
