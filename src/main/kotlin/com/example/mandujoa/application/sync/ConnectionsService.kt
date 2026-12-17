@@ -1,6 +1,7 @@
 package com.example.mandujoa.application.sync
 
-import com.example.mandujoa.persistence.audit.AuditEvent
+import com.example.mandujoa.application.auth.Actor
+import com.example.mandujoa.application.auth.userEvent
 import com.example.mandujoa.persistence.audit.AuditEventRepository
 import com.example.mandujoa.persistence.credentials.OAuthStateRepository
 import com.example.mandujoa.persistence.sync.SyncStore
@@ -18,8 +19,13 @@ import org.springframework.transaction.support.TransactionTemplate
 import java.time.Instant
 import java.util.UUID
 
-/** Who asked, for the audit trail. There is no login yet (ADR 0005, section 3). */
-data class RequestInfo(val ipAddress: String?, val userAgent: String?, val requestId: String? = null)
+/** Who asked, for the audit trail: the signed-in user (ADR 0009 §5) and where the request came from. */
+data class RequestInfo(
+    val ipAddress: String?,
+    val userAgent: String?,
+    val requestId: String? = null,
+    val actor: Actor? = null,
+)
 
 /** The Connections card: accounts, their configurations, and recent runs. */
 data class ConnectionsView(
@@ -44,7 +50,7 @@ data class ConnectionCheckOutcome(val status: Status, val accountId: UUID, val s
 /**
  * The actions and data behind the Connections card (ADR 0005, sections 1 and 3): "Sync now",
  * "Test connection" and the overview. Each action is a user action, so it is recorded in
- * `audit_events`; the actor is `anonymous (no login)` until the login ticket.
+ * `audit_events` with the signed-in user as the actor (ADR 0009 §5).
  */
 @Service
 class ConnectionsService(
@@ -137,15 +143,10 @@ class ConnectionsService(
 
     private fun audit(organizationId: UUID, action: String, entityType: String, entityId: UUID, result: String, request: RequestInfo) {
         val details = json.writeValueAsString(mapOf("result" to result, "requestedAt" to Instant.now().toString()))
-        auditEvents.save(
-            AuditEvent.byUser(organizationId, null, ANONYMOUS, action, entityType, entityId, details)
-                .withRequest(request.ipAddress, request.userAgent?.take(512), request.requestId),
-        )
+        auditEvents.save(userEvent(organizationId, request, action, entityType, entityId, details))
     }
 
     companion object {
-        /** Actor label until the login ticket replaces it. */
-        const val ANONYMOUS = "anonymous (no login)"
         private const val MAX_ACCOUNTS = 100
         private const val RECENT_RUNS = 10
         private const val OAUTH_ATTEMPTS = 5

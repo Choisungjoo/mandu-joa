@@ -1,3 +1,4 @@
+import { apiFetch } from './api';
 import { useState } from 'react';
 import { Card } from './Card';
 import { formatDate, formatNumber, formatRelative, stateTone } from './format';
@@ -53,7 +54,7 @@ export function ConnectionsCard({ connections, onChange }: { connections: Connec
     setBusy(key);
     setMessage(null);
     try {
-      const res = await fetch(url, { method: 'POST', headers: { Accept: 'application/json' } });
+      const res = await apiFetch(url, { method: 'POST' });
       const body = res.headers.get('content-type')?.includes('json') ? await res.json() : {};
       setMessage(describe(res.status, body));
     } catch (e) {

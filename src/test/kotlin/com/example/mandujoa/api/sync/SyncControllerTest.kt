@@ -1,6 +1,7 @@
 package com.example.mandujoa.api.sync
 
 import com.example.mandujoa.PostgresTestConfiguration
+import com.example.mandujoa.SignedInTestConfiguration
 import com.example.mandujoa.application.sync.ConnectionsService
 import com.example.mandujoa.application.sync.SyncEngine
 import com.example.mandujoa.application.sync.SyncTrigger
@@ -31,7 +32,7 @@ import java.util.UUID
 /** "Sync now", "Test connection" and the Connections card data (ADR 0005, section 3). */
 @SpringBootTest(properties = ["app.provider.mode=mock", "app.polling.enabled=false"])
 @AutoConfigureMockMvc
-@Import(PostgresTestConfiguration::class)
+@Import(PostgresTestConfiguration::class, SignedInTestConfiguration::class)
 class SyncControllerTest(
     @Autowired private val mvc: MockMvc,
     @Autowired private val engine: SyncEngine,
@@ -94,7 +95,7 @@ class SyncControllerTest(
         assertThat(waitForRun(f.locationsConfig, "MANUAL")).isEqualTo("SUCCEEDED")
         assertThat(lastAudit(f.locationsConfig))
             .containsEntry("actor_type", "USER")
-            .containsEntry("actor_label", ConnectionsService.ANONYMOUS)
+            .containsEntry("actor_label", SignedInTestConfiguration.OWNER_EMAIL)
             .containsEntry("action", "sync.manual_requested")
             .containsEntry("ip_address", "203.0.113.7")
             .containsEntry("user_agent", "test-browser")
@@ -148,7 +149,7 @@ class SyncControllerTest(
         assertThat(account["status"]).isEqualTo("ACTIVE")
         assertThat(account["last_checked_at"]).isNotNull()
         assertThat(lastAudit(f.account.id)).containsEntry("action", "connection.check_requested")
-            .containsEntry("actor_label", ConnectionsService.ANONYMOUS)
+            .containsEntry("actor_label", SignedInTestConfiguration.OWNER_EMAIL)
         mvc.post("/api/sync/accounts/${UUID.randomUUID()}/check").andExpect { status { isNotFound() } }
     }
 

@@ -14,6 +14,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.boot.context.event.ApplicationReadyEvent
 import org.springframework.context.event.EventListener
+import org.springframework.core.annotation.Order
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 
@@ -36,6 +37,8 @@ class DevDataSeeder(
     private val log = LoggerFactory.getLogger(javaClass)
 
     @EventListener(ApplicationReadyEvent::class)
+    // Before BootstrapOwner, which then gives the demo organization its owner.
+    @Order(10)
     @Transactional
     fun seed() {
         if (registry.find(MockProvider.CODE) == null) {

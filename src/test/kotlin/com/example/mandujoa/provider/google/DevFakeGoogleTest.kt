@@ -1,6 +1,7 @@
 package com.example.mandujoa.provider.google
 
 import com.example.mandujoa.PostgresTestConfiguration
+import com.example.mandujoa.SignedInTestConfiguration
 import com.example.mandujoa.application.replies.PublishOutcome
 import com.example.mandujoa.application.replies.ReplyService
 import com.example.mandujoa.application.sync.RequestInfo
@@ -58,7 +59,7 @@ import kotlin.io.path.listDirectoryEntries
     ],
 )
 @AutoConfigureMockMvc
-@Import(PostgresTestConfiguration::class)
+@Import(PostgresTestConfiguration::class, SignedInTestConfiguration::class)
 class DevFakeGoogleTest(
     @Autowired private val mvc: MockMvc,
     @Autowired private val engine: SyncEngine,

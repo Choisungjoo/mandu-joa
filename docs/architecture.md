@@ -15,7 +15,8 @@ Browser ──HTTP :80──▶ NGINX ──▶ app :8080 (Spring Boot) ──JD
 - Docker Compose project `mandujoa`: `mandujoa_nginx` (the only published port), `mandujoa_app`, `mandujoa_postgres` (volume `mandujoa_postgres-data`) and, for the dev demo, `mandujoa_test_google` (fake Google, below). All use `restart: unless-stopped`.
 - NGINX forwards every path for `mandujoa.local` and `localhost` to `app:8080`. `nginx/default.conf` also includes `/etc/nginx/dev.d/*.conf`; only the dev `compose.yaml` mounts a file there (`nginx/dev/test-google.conf`), so staging and prod get no extra route.
 - Local runs use Docker Compose only (`docker compose up -d --build`). Postgres has no host port, so running the app directly on the host is not supported (ADR 0002).
-- The schema is owned by Flyway (`src/main/resources/db/migration`, V1–V10). Hibernate only validates (`ddl-auto=validate`); the app does not start if entities and schema differ.
+- The schema is owned by Flyway (`src/main/resources/db/migration`, V1–V11). Hibernate only validates (`ddl-auto=validate`); the app does not start if entities and schema differ.
+- **Sign-in (ADR [0009](decisions/0009-login-and-sessions.md)):** Spring Security with a server session (cookie `HttpOnly`, `SameSite=Lax`, `Secure` outside dev; 8 h idle, 7 days absolute) and a CSRF cookie `XSRF-TOKEN` sent back as `X-XSRF-TOKEN`. `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`, `POST /api/auth/password`. Open without a session: login, the Google OAuth callback and the dev status API. The session holds only the user ID, the credentials version and the sign-in time; `SessionCheckFilter` reloads the user, role and organization from the database on every request, so a disabled user, a password change or a session older than 7 days ends it. Throttling: 5 failures per email or 20 per IP in 15 minutes lock for 15 minutes (`login_attempts`, purged after a day by the retention run). The first owner comes from `BOOTSTRAP_*` on the first start with no user.
 
 ## 2. Layers
 
@@ -23,12 +24,12 @@ Top-level packages under `com.example.mandujoa` are layers; inside each, sub-pac
 
 | Package | Holds | Today |
 |---|---|---|
-| `api` | HTTP controllers: request and response only | `HomeController`, `status.DatabaseStatusController`, `sync.SyncController`, `oauth.OAuthController`, `replies.RepliesController` |
-| `application` | Use cases, business logic, transactions | `retention.RetentionService`, `status.*`, `sync.SyncEngine`, `sync.PollingService`, `sync.ConnectionsService`, `sync.ProviderRegistry`, `sync.DevDataSeeder`, `credentials.TokenCipher`, `credentials.TokenService`, `credentials.EncryptedCredentialStore`, `credentials.ProviderCredentials`, `oauth.OAuthConnectService`, `replies.ReplyService`, `replies.PublishPolicy` |
-| `persistence` | Entities, repositories, SQL | `BaseEntity`; `audit`, `integration`, `organization`, `review` (incl. `ProviderRecordUpserter`, `ReplyStore`: all reply-flow SQL), `sync` (incl. `SyncStore`, all engine SQL), `credentials.OAuthCredentialRepository`, `credentials.OAuthStateRepository` |
+| `api` | HTTP controllers: request and response only | `auth.AuthController`, `auth.SecurityConfig` (security filter chain, session check; here because it wires `AuthService`), `HomeController`, `status.DatabaseStatusController`, `sync.SyncController`, `oauth.OAuthController`, `replies.RepliesController` |
+| `application` | Use cases, business logic, transactions | `auth.AuthService`, `auth.BootstrapOwner`, `auth.CurrentUser`, `retention.RetentionService`, `status.*`, `sync.SyncEngine`, `sync.PollingService`, `sync.ConnectionsService`, `sync.ProviderRegistry`, `sync.DevDataSeeder`, `credentials.TokenCipher`, `credentials.TokenService`, `credentials.EncryptedCredentialStore`, `credentials.ProviderCredentials`, `oauth.OAuthConnectService`, `replies.ReplyService`, `replies.PublishPolicy` |
+| `persistence` | Entities, repositories, SQL | `BaseEntity`; `auth.AuthStore` (sign-in SQL); `audit`, `integration`, `organization`, `review` (incl. `ProviderRecordUpserter`, `ReplyStore`: all reply-flow SQL), `sync` (incl. `SyncStore`, all engine SQL), `credentials.OAuthCredentialRepository`, `credentials.OAuthStateRepository` |
 | `provider` | External integrations behind interfaces | `ProviderIntegration` and capability interfaces, models, `ProviderException`, `CredentialStore`, `OAuthTokenSource` / `OAuthConsent` / `TokenSet`; `mock.MockProvider`, `mock.MockRemote`; `google.GoogleBusinessProfileProvider`, `google.GoogleHttp` |
 | `job` | `@Scheduled` entry points | `RetentionScheduler`, `PollingScheduler`, `ReplyRetryScheduler` |
-| `config` | Configuration properties and startup checks | `RetentionProperties`, `PollingProperties`, `ProfileSafetyCheck`, `GoogleHosts`, `GoogleProperties` (`app.google.*`), `RepliesProperties` (`app.replies.*`) |
+| `config` | Configuration properties and startup checks | `RetentionProperties`, `PollingProperties`, `ProfileSafetyCheck`, `GoogleHosts`, `GoogleProperties` (`app.google.*`), `RepliesProperties` (`app.replies.*`), `PasswordConfig` (BCrypt) |
 
 ```
 api ──▶ application ──▶ persistence
@@ -51,7 +52,7 @@ config may be used by any layer
 | Provider mode (`app.provider.mode`) | `mock` | `live` | `live` (`mock` refused) |
 | Demo data (`app.mock.seed`) | true | false | false |
 | Polling (`app.polling.enabled`) | true | true | true |
-| Reply publishing (`app.replies.publish-mode`) | `fake-only` | `fake-only` | `disabled` (anything else refused); `live` refused everywhere until login exists |
+| Reply publishing (`app.replies.publish-mode`) | `fake-only` | `fake-only` | `disabled` (anything else refused); `live` refused everywhere: the provider's API access is not approved yet (ADR 0009 §7) |
 | Reply retry job (`app.replies.retry.enabled`) | true | true | true (finds nothing while publishing is disabled) |
 | Token encryption key (`TOKEN_ENCRYPTION_KEY`) | optional; unset → temporary key with a warning, tokens need re-authorization after restart | required | required |
 
@@ -69,6 +70,7 @@ config may be used by any layer
 | `APP_STATUS_ENABLED` | staging only |
 | `TOKEN_ENCRYPTION_KEY` | staging, prod (optional in dev) |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` | staging, prod, when Google is enabled |
+| `BOOTSTRAP_ORGANIZATION_NAME`, `BOOTSTRAP_OWNER_EMAIL`, `BOOTSTRAP_OWNER_PASSWORD` | every install, first start only (ADR 0009 §3; `.env` in dev, see `.env.example`) |
 | `POSTGRES_PASSWORD`, `NGINX_PORT` | `compose.yaml` only |
 
 ## 4. Languages
@@ -99,7 +101,7 @@ The mock provider (`provider/mock`, `MOCK` row in V6) is the simplest example an
 4. `ProviderRegistry` fails startup on a duplicate code or a missing `LocationSource`, and after Flyway if the code has no `integration_providers` row.
 5. Credentials: store only a reference in `connected_accounts.credential_ref`; `CredentialStore` resolves it through `EncryptedCredentialStore`. OAuth tokens live AES-256-GCM encrypted in `oauth_credentials` (V8); `TokenService` refreshes them under a row lock so concurrent runs never refresh twice. An OAuth provider gets its access token through `OAuthTokenSource`.
 6. Nothing else changes: `SyncEngine` handles leases, paging, incremental sync, backoff and errors (`sync_runs`, `sync_errors`), and the Connections screen (`/app/connections`) shows it. `ReplyPublisher` is never called by the engine; only `ReplyService` calls it, for a reply a person published by pressing Publish next to its text (below).
-Connecting an OAuth account (ADR 0006 Stage 3, section 4 as amended): `GET /api/oauth/google/start` stores a hashed `state` and a PKCE verifier in `oauth_states` (V9; single use, 10 minutes) and redirects to the consent screen; `GET /api/oauth/google/callback` takes that row once, exchanges the code, discovers the accounts, stores the tokens encrypted and upserts `connected_accounts` with a `LOCATIONS` configuration, then returns to `/app/connections?oauth=connected|failed`. `POST /api/oauth/accounts/{id}/disconnect` revokes the grant and disconnects every account that shares it. Each attempt's result stays in `oauth_states` for 7 days and shows on the Connections screen; `oauth.*` events go to `audit_events`. The endpoints follow `app.ui.enabled`, and until the login ticket new connections belong to the demo organization.
+Connecting an OAuth account (ADR 0006 Stage 3, section 4 as amended): `GET /api/oauth/google/start` stores a hashed `state` and a PKCE verifier in `oauth_states` (V9; single use, 10 minutes) and redirects to the consent screen; `GET /api/oauth/google/callback` takes that row once, exchanges the code, discovers the accounts, stores the tokens encrypted and upserts `connected_accounts` with a `LOCATIONS` configuration, then returns to `/app/connections?oauth=connected|failed`. `POST /api/oauth/accounts/{id}/disconnect` revokes the grant and disconnects every account that shares it. Each attempt's result stays in `oauth_states` for 7 days and shows on the Connections screen; `oauth.*` events go to `audit_events`. The endpoints follow `app.ui.enabled`; new connections belong to the signed-in user's organization.
 
 Google specifics (ADR 0006 Stage 2): `external_location_id` is `locations/{id}` and `external_resource_name` is `accounts/{a}/locations/{id}`; discovery stores `has_voice_of_merchant` and its reason and disables the REVIEWS config while a location is unverified; owner replies arrive embedded in reviews (`repliesEmbedded`) and are stored as `OWNER_REPLY` `<review name>/reply` with moderation state; `checkConnection` calls Account Management `accounts.get`; there are no INTERACTIONS configs. `ProviderCredentials` refreshes a token due within 5 minutes and retries once on `AUTH_EXPIRED`. Tests use WireMock with fixtures in `src/test/resources/google`.
 
@@ -109,11 +111,11 @@ Fake Google for the dev demo (ADR 0006 Stage 5, section 6): the `test-google` co
 
 Replying to a review (ADR 0006 Stage 4, section 5, amended by ADR 0007) — the Replies screen (`/app/replies`), API `/api/replies`:
 
-- **Publish:** an unanswered review shows a text box with **Publish**; an answered one offers "Write a new reply". One press is the approval (ADR 0007): `POST /api/replies/reviews/{id}/publish` with the text in the box. The text is trimmed and must be 1–4096 bytes of UTF-8 (`400 INVALID` otherwise; the screen checks first and sends nothing). In one transaction any open draft of the review is `SUPERSEDED`, the text is inserted as an `APPROVED` `response_drafts` row (`MANUAL`, `approved_at` now, approver null until login), and a publication with the same body is queued. There are no drafts on screen: unsent text lives only in the browser, which asks before the page is left (`beforeunload`), and the Connections tab asks first. No confirmation dialog for publishing. **Delete:** `POST /api/replies/reviews/{id}/delete-reply`, only for a reply this app published (a publication needs a draft). **Cancel:** `POST /api/replies/publications/{id}/cancel` stops a waiting retry.
+- **Publish:** an unanswered review shows a text box with **Publish**; an answered one offers "Write a new reply". One press is the approval (ADR 0007): `POST /api/replies/reviews/{id}/publish` with the text in the box. The text is trimmed and must be 1–4096 bytes of UTF-8 (`400 INVALID` otherwise; the screen checks first and sends nothing). In one transaction any open draft of the review is `SUPERSEDED`, the text is inserted as an `APPROVED` `response_drafts` row (`MANUAL`, `approved_at` now, the signed-in user as `created_by_user_id` and `approved_by_user_id`; a `VIEWER` is refused, ADR 0009 §6), and a publication with the same body is queued. There are no drafts on screen: unsent text lives only in the browser, which asks before the page is left (`beforeunload`), and the Connections tab asks first. No confirmation dialog for publishing. **Delete:** `POST /api/replies/reviews/{id}/delete-reply`, only for a reply this app published (a publication needs a draft). **Cancel:** `POST /api/replies/publications/{id}/cancel` stops a waiting retry.
 - `PublishPolicy` checks `app.replies.publish-mode` on every request and every attempt: `fake-only` allows the mock, and Google only while none of its URLs points at a Google host (`GoogleHosts.pointsAtGoogle`, scheme-blind, fails closed). The account must be active and the location verified.
 - A request inserts a `response_publications` row (`PUBLISH` or `DELETE`, `QUEUED`, idempotency key = its own ID) and attempts it at once. `ReplyStore.claim` (status `QUEUED` and due → `IN_PROGRESS`, `attempt_count + 1`) plus the one-in-flight-per-review index is the only guard. Success: publication `SUCCEEDED`, draft `PUBLISHED` (earlier ones `SUPERSEDED`), review `ANSWERED`, `OWNER_REPLY` interaction upserted under the provider's reply ID with its moderation state; a delete marks the reply removed and the review `UNANSWERED`. `TRANSIENT`/`RATE_LIMITED` go back to `QUEUED` (30 s doubling to 30 min, or `Retry-After`) until `app.replies.retry.max-attempts` (5); anything else ends `FAILED` with the provider's message, and `AUTH_EXPIRED` (after the usual refresh-and-retry once) also marks the account `REAUTH_REQUIRED`.
 - `ReplyRetryScheduler` (`app.replies.retry.*`) runs `ReplyService.runDue()`: attempts left `IN_PROGRESS` longer than `stale-after` (a restart) are queued again with the same key, then due publications are attempted.
-- Audit: `reply.approved` (`via: publish_button`), `reply.publish_requested` / `reply.delete_requested` (refusals too, with the reason), `reply.publish_cancelled` / `reply.delete_cancelled` as `anonymous (no login)`; outcomes `reply.published`, `reply.deleted`, `reply.publish_failed`, `reply.delete_failed` as `SYSTEM`.
+- Audit: `reply.approved` (`via: publish_button`), `reply.publish_requested` / `reply.delete_requested` (refusals too, with the reason), `reply.publish_cancelled` / `reply.delete_cancelled` with the signed-in user as actor; outcomes `reply.published`, `reply.deleted`, `reply.publish_failed`, `reply.delete_failed` as `SYSTEM`.
 
 7. Tests run with `app.polling.enabled=false`, `app.mock.seed=false` and `app.replies.retry.enabled=false` (Surefire system properties); a test that needs them sets them explicitly.
 
@@ -127,8 +129,8 @@ Replying to a review (ADR 0006 Stage 4, section 5, amended by ADR 0007) — the 
 ### Add an endpoint
 
 1. Put the controller in `api/<feature>`. It calls `application` services only, never repositories.
-2. Record user actions with `AuditEvent.byUser(...)`.
-3. No authentication exists yet; anything sensitive must stay off in staging and prod until the login ticket.
+2. Record user actions with the signed-in user: build `RequestInfo` with `api.requestInfo(request, currentUser.actor())` and save `auth.userEvent(...)` (`AuditEvent.byUser` with the actor).
+3. Every path under `/api/` needs a session (ADR 0009); an open path is added to `SecurityConfig` on purpose and to the open list in `LoginArchitectureTest`, which checks every other endpoint answers 401 without a session.
 
 ### Add a table or column
 
@@ -148,14 +150,15 @@ Replying to a review (ADR 0006 Stage 4, section 5, amended by ADR 0007) — the 
 
 - Server-rendered pages: Thymeleaf templates in `src/main/resources/templates`, returned by a controller in `api/` (today `/` from `HomeController`, the Mandujoa home page, with fixed links to `/app/` and `/status/`).
 - React + TypeScript pages live in `frontend/`; Vite builds each page (`frontend/<page>/index.html`) into the jar at `/<page>/`, with shared code and styles in `/assets/`.
-- **User screens** (`frontend/app/`, `src/UserApp.tsx`): one address per screen, today `/app/connections` (`ConnectionsCard`) and `/app/replies` (`RepliesCard`). To add one: add it to `SCREENS` in `UserApp.tsx` and its path to `UserScreensController`, which forwards every screen address to `/app/index.html`. The screens and their APIs (`/api/sync`, `/api/oauth`, `/api/replies`) follow `app.ui.enabled`; they stay after public release, behind the login ticket.
+- **User screens** (`frontend/app/`, `src/UserApp.tsx`): one address per screen, today `/app/connections` (`ConnectionsCard`) and `/app/replies` (`RepliesCard`). To add one: add it to `SCREENS` in `UserApp.tsx` and its path to `UserScreensController`, which forwards every screen address to `/app/index.html`. The screens and their APIs (`/api/sync`, `/api/oauth`, `/api/replies`) follow `app.ui.enabled`; they stay after public release. `/app/login` is the sign-in page; `src/api.ts` (`apiFetch`) sends the CSRF header on every change and goes to the login page on a 401.
 - **Navigation (dev convenience):** both React pages start with `TopBar` (`src/TopBar.tsx`): Mandujoa → `/`, then fixed links to User screens and Status. A link to a screen that is switched off answers 404; the staging landing page will be built separately.
-- **Operator status screen** (`frontend/status/`, `src/StatusApp.tsx`, `/status/`, `app.status.enabled`): database, migrations, retention, sync summary, recent activity and tables. It must be removed or put behind login before public release.
+- **Operator status screen** (`frontend/status/`, `src/StatusApp.tsx`, `/status/`, `app.status.enabled`): database, migrations, retention, sync summary, recent activity and tables. Its API is open without login (dev only); it must be removed before public release.
 
 ### Add a test
 
 - New tests are Kotlin in `src/test/kotlin`.
 - Tests that need the database use `@Import(PostgresTestConfiguration::class)`: a real PostgreSQL 17 through Testcontainers, so Docker must be running. `PostgresTestConfiguration` is a Java class in the root test package; Kotlin tests import `com.example.mandujoa.PostgresTestConfiguration`, as `EntityNullabilityTest` does.
+- MockMvc tests of signed-in endpoints also import `SignedInTestConfiguration`: every request then runs as the demo organization's owner, with a CSRF token. `SignedInTestConfiguration.as(...)` signs a request in as another user or role. Tests of sign-in itself (`LoginArchitectureTest`) sign in through `/api/auth/login`.
 
 ## 7. Checks before merging
 

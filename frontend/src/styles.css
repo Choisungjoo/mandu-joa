@@ -249,3 +249,26 @@ tfoot td { color: var(--muted); font-weight: 600; border-bottom: none; }
 .draft-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .draft-actions button { padding: 4px 12px; font-size: .85rem; }
 td.wrap { white-space: normal; overflow-wrap: anywhere; min-width: 240px; }
+
+/* --- Sign-in and account (ADR 0009) -------------------------------------- */
+.login-page { min-height: 100vh; display: grid; place-items: center; padding: 16px; }
+.login-card { width: min(380px, 100%); display: grid; gap: 14px; }
+.login-card h1 { margin: 0; font-size: 1.5rem; }
+.brand-mark { color: var(--accent); font-weight: 800; letter-spacing: .02em; }
+.field { display: grid; gap: 4px; font-weight: 600; }
+.field input {
+  font: inherit;
+  font-weight: 400;
+  padding: 10px 12px;
+  min-height: 44px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--text);
+}
+.login-card button { min-height: 44px; }
+.ok-text { color: var(--ok); }
+.account { display: grid; gap: 12px; margin: 0 0 16px; }
+.account-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.account-who { margin-right: auto; }
+.account-form { max-width: 420px; display: grid; gap: 12px; margin-left: auto; }

@@ -1,3 +1,4 @@
+import { apiFetch } from './api';
 import { useCallback, useEffect, useState } from 'react';
 import { Card } from './Card';
 import { formatDate, formatRelative } from './format';
@@ -118,7 +119,7 @@ export function RepliesCard({ refreshKey, onChange, onUnsentChange }: {
 
   const reload = useCallback(async () => {
     try {
-      const res = await fetch(`${REPLIES_URL}?filter=${filter}`, { headers: { Accept: 'application/json' }, cache: 'no-store' });
+      const res = await apiFetch(`${REPLIES_URL}?filter=${filter}`);
       if (res.status === 404) {
         setReplies(null);
         return;
@@ -156,9 +157,9 @@ export function RepliesCard({ refreshKey, onChange, onUnsentChange }: {
     setMessages((m) => ({ ...m, [reviewId]: '' }));
     let message: string;
     try {
-      const res = await fetch(url, {
+      const res = await apiFetch(url, {
         method,
-        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json' },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
       const outcome: Outcome = res.headers.get('content-type')?.includes('json') ? await res.json() : {};

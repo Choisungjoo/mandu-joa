@@ -1,6 +1,7 @@
 package com.example.mandujoa.api.oauth
 
 import com.example.mandujoa.PostgresTestConfiguration
+import com.example.mandujoa.SignedInTestConfiguration
 import com.example.mandujoa.application.credentials.CredentialRef
 import com.example.mandujoa.application.credentials.TokenService
 import com.example.mandujoa.application.oauth.OAuthConnectService
@@ -41,7 +42,7 @@ import kotlin.random.Random
  */
 @SpringBootTest(properties = ["app.polling.enabled=false", "app.google.redirect-uri=http://localhost/api/oauth/google/callback"])
 @AutoConfigureMockMvc
-@Import(PostgresTestConfiguration::class)
+@Import(PostgresTestConfiguration::class, SignedInTestConfiguration::class)
 class OAuthFlowTest(
     @Autowired private val mvc: MockMvc,
     @Autowired private val accounts: ConnectedAccountRepository,

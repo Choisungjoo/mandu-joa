@@ -1,6 +1,7 @@
 package com.example.mandujoa.api.replies
 
 import com.example.mandujoa.PostgresTestConfiguration
+import com.example.mandujoa.SignedInTestConfiguration
 import com.example.mandujoa.application.sync.SyncEngine
 import com.example.mandujoa.application.sync.SyncTrigger
 import com.example.mandujoa.persistence.integration.ConnectedAccount
@@ -32,7 +33,7 @@ import java.util.UUID
 /** The Replies card's endpoints and their status codes (ADR 0006, sections 5 and 7; ADR 0007). */
 @SpringBootTest(properties = ["app.provider.mode=mock", "app.polling.enabled=false"])
 @AutoConfigureMockMvc
-@Import(PostgresTestConfiguration::class)
+@Import(PostgresTestConfiguration::class, SignedInTestConfiguration::class)
 class RepliesControllerTest(
     @Autowired private val mvc: MockMvc,
     @Autowired private val engine: SyncEngine,
@@ -77,7 +78,7 @@ class RepliesControllerTest(
         val audit = jdbc.queryForMap(
             "SELECT ip_address, actor_label FROM audit_events WHERE action = 'reply.approved' AND entity_id = ?::uuid", draft,
         )
-        assertThat(audit).containsEntry("ip_address", "203.0.113.20").containsEntry("actor_label", "anonymous (no login)")
+        assertThat(audit).containsEntry("ip_address", "203.0.113.20").containsEntry("actor_label", SignedInTestConfiguration.OWNER_EMAIL)
 
         mvc.post("/api/replies/reviews/$review/delete-reply").andExpect {
             status { isOk() }

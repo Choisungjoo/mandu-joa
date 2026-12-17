@@ -51,8 +51,8 @@ public class RetentionService {
     public static final String SKIPPED = "retention.skipped";
 
     public record Report(boolean ran, int locations, int reviews, int interactions, int ratingSummaries,
-                         int syncErrors, int syncRuns, int auditEvents) {
-        static Report skipped() { return new Report(false, 0, 0, 0, 0, 0, 0, 0); }
+                         int syncErrors, int syncRuns, int auditEvents, int loginAttempts) {
+        static Report skipped() { return new Report(false, 0, 0, 0, 0, 0, 0, 0, 0); }
 
         /** What the run purged or deleted, keyed for the audit event and the status screen. */
         public Map<String, Integer> counts() {
@@ -64,6 +64,7 @@ public class RetentionService {
             counts.put("syncErrors", syncErrors);
             counts.put("syncRuns", syncRuns);
             counts.put("auditEvents", auditEvents);
+            counts.put("loginAttempts", loginAttempts);
             return counts;
         }
     }
@@ -169,7 +170,11 @@ public class RetentionService {
                 "DELETE FROM audit_events WHERE occurred_at < now() - make_interval(days => ?)",
                 props.auditEventDays());
 
-        var report = new Report(true, locations, reviews, interactions, ratingSummaries, syncErrors, syncRuns, auditEvents);
+        // Sign-in throttling looks back 15 minutes; a day is plenty (ADR 0009 §4).
+        int loginAttempts = jdbc.update("DELETE FROM login_attempts WHERE attempted_at < now() - interval '1 day'");
+
+        var report = new Report(true, locations, reviews, interactions, ratingSummaries, syncErrors, syncRuns, auditEvents,
+                loginAttempts);
         log.info("Retention run finished: {}", report);
         // Same transaction as the purge: the event exists only if the purge committed.
         record(COMPLETED, report.counts());

@@ -4,7 +4,8 @@ import com.example.mandujoa.application.replies.PublishOutcome
 import com.example.mandujoa.application.replies.RepliesView
 import com.example.mandujoa.application.replies.ReplyFilter
 import com.example.mandujoa.application.replies.ReplyService
-import com.example.mandujoa.application.sync.RequestInfo
+import com.example.mandujoa.api.requestInfo
+import com.example.mandujoa.application.auth.CurrentUser
 import jakarta.servlet.http.HttpServletRequest
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.http.CacheControl
@@ -20,37 +21,37 @@ import org.springframework.web.bind.annotation.RestController
 import java.util.UUID
 
 /**
- * The Replies screen's API (ADR 0006, sections 5 and 7; ADR 0007). Without login it shares the user screens
+ * The Replies screen's API (ADR 0006, sections 5 and 7; ADR 0007). It shares the user screens
  * switch `app.ui.enabled`: on in dev, off by default in staging, refused in prod. Whether a reply
  * may actually be sent is decided per request by `app.replies.publish-mode`.
  */
 @RestController
 @RequestMapping("/api/replies")
 @ConditionalOnProperty(prefix = "app.ui", name = ["enabled"], havingValue = "true", matchIfMissing = true)
-class RepliesController(private val replies: ReplyService) {
+class RepliesController(private val replies: ReplyService, private val currentUser: CurrentUser) {
 
     data class TextRequest(val text: String? = null)
 
     @GetMapping
     fun replies(@RequestParam(defaultValue = "ALL") filter: String): ResponseEntity<RepliesView> {
         val parsed = ReplyFilter.parse(filter) ?: return ResponseEntity.badRequest().build()
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(replies.replies(parsed))
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(replies.replies(parsed, actor = currentUser.actor()))
     }
 
     /** Publishes `text`, the text next to the Publish button the person pressed (ADR 0007). */
     @PostMapping("/reviews/{reviewId}/publish")
     fun publish(@PathVariable reviewId: UUID, @RequestBody body: TextRequest, request: HttpServletRequest) =
-        publication(replies.publishText(reviewId, body.text, requestInfo(request)))
+        publication(replies.publishText(reviewId, body.text, info(request)))
 
     /** Deletes the review's reply at the provider, after the confirmation. */
     @PostMapping("/reviews/{reviewId}/delete-reply")
     fun deleteReply(@PathVariable reviewId: UUID, request: HttpServletRequest) =
-        publication(replies.deleteReply(reviewId, requestInfo(request)))
+        publication(replies.deleteReply(reviewId, info(request)))
 
     /** Stops a publication that waits for a retry. */
     @PostMapping("/publications/{publicationId}/cancel")
     fun cancel(@PathVariable publicationId: UUID, request: HttpServletRequest) =
-        publication(replies.cancel(publicationId, requestInfo(request)))
+        publication(replies.cancel(publicationId, info(request)))
 
     private fun publication(outcome: PublishOutcome): ResponseEntity<PublishOutcome> = ResponseEntity.status(
         when (outcome.status) {
@@ -65,10 +66,5 @@ class RepliesController(private val replies: ReplyService) {
         },
     ).body(outcome)
 
-    /** NGINX passes the client address in X-Real-IP (nginx/default.conf). */
-    private fun requestInfo(request: HttpServletRequest) = RequestInfo(
-        ipAddress = (request.getHeader("X-Real-IP") ?: request.remoteAddr)?.take(45),
-        userAgent = request.getHeader("User-Agent"),
-        requestId = request.getHeader("X-Request-Id")?.take(100),
-    )
+    private fun info(request: HttpServletRequest) = requestInfo(request, currentUser.actor())
 }
