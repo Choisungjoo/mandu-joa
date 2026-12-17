@@ -138,7 +138,15 @@ export function AppLayout() {
         </nav>
       </AppShell.Footer>
 
-      <Drawer opened={moreOpen} onClose={more.close} position="bottom" title="More" size="auto" padding="md">
+      <Drawer
+        opened={moreOpen}
+        onClose={more.close}
+        position="bottom"
+        title="More"
+        padding="md"
+        // Only as tall as its links, like a bottom sheet (ADR 0010).
+        styles={{ content: { height: "auto", borderTopLeftRadius: "var(--mantine-radius-lg)", borderTopRightRadius: "var(--mantine-radius-lg)" } }}
+      >
         <PageLinks pages={rest} current={current} status={status} onNavigate={more.close} />
         <Box mt="lg" pt="md" className="drawer-account"><Account /></Box>
       </Drawer>
