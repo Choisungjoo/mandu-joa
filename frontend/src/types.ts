@@ -144,7 +144,7 @@ export interface OAuthAttempt {
 }
 
 export interface Connections {
-  accounts: { account: AccountRow; configurations: ConfigurationRow[] }[];
+  accounts: { account: AccountRow; configurations: ConfigurationRow[]; canReconnect: boolean; canDisconnect: boolean }[];
   recentRuns: RunRow[];
   googleConnectAvailable: boolean;
   oauthAttempts: OAuthAttempt[];
