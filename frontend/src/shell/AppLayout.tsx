@@ -1,6 +1,6 @@
-import { AppShell, Badge, Box, Drawer, Group, NavLink, Stack, Text, Title, UnstyledButton, useMantineTheme } from '@mantine/core';
+import { AppShell, Badge, Box, Drawer, Group, NavLink, Stack, Text, Title, UnstyledButton, useComputedColorScheme, useMantineColorScheme, useMantineTheme } from '@mantine/core';
 import { useDisclosure, useMediaQuery } from '@mantine/hooks';
-import { IconDots, IconLogout } from '@tabler/icons-react';
+import { IconDots, IconLogout, IconMoon, IconSun } from '@tabler/icons-react';
 import { useEffect } from 'react';
 import { Link, Outlet, useLocation } from 'react-router';
 import { apiFetch, LOGIN_PATH } from '../api';
@@ -10,7 +10,7 @@ import { toneLabel, useNavStatus, type PageStatus } from './navStatus';
 import { PAGES, TAB_KEYS, pageAt, type PageDef } from './pages';
 
 // The shell of every signed-in page (ADR 0010 §4, amended 2026-12-17):
-// - desktop (768 px and wider): a dark sidebar with every page;
+// - desktop (768 px and wider): a sidebar with every page;
 // - phone: a top bar with the page title, bottom tabs (Overview, Inbox, Analytics, More), and
 //   More opening a drawer with the other pages and the account.
 
@@ -25,8 +25,8 @@ function statusSection(status: PageStatus | undefined) {
   return <Badge color={color} variant="filled" size="sm" aria-label={`${status.count} ${toneLabel(status.tone)}`}>{status.count}</Badge>;
 }
 
-function PageLinks({ pages, current, status, onNavigate, dark }: {
-  pages: PageDef[]; current?: PageDef; status: ReturnType<typeof useNavStatus>; onNavigate?: () => void; dark?: boolean;
+function PageLinks({ pages, current, status, onNavigate, inSidebar }: {
+  pages: PageDef[]; current?: PageDef; status: ReturnType<typeof useNavStatus>; onNavigate?: () => void; inSidebar?: boolean;
 }) {
   return (
     <Stack gap={4}>
@@ -44,7 +44,7 @@ function PageLinks({ pages, current, status, onNavigate, dark }: {
             rightSection={statusSection(s)}
             active={current?.key === p.key}
             onClick={onNavigate}
-            className={dark ? 'side-link' : 'drawer-link'}
+            className={inSidebar ? 'side-link' : 'drawer-link'}
             data-tone={s?.tone ?? undefined}
             aria-current={current?.key === p.key ? 'page' : undefined}
           />
@@ -54,13 +54,26 @@ function PageLinks({ pages, current, status, onNavigate, dark }: {
   );
 }
 
-function Account({ dark }: { dark?: boolean }) {
+/** The small light/dark switch above the account; Mantine keeps the choice in this browser. */
+function SchemeToggle() {
+  const { setColorScheme } = useMantineColorScheme();
+  const scheme = useComputedColorScheme('light');
+  const next = scheme === 'dark' ? 'light' : 'dark';
+  return (
+    <UnstyledButton className="scheme-toggle" onClick={() => setColorScheme(next)} aria-label={`Switch to ${next} mode`}>
+      {next === 'dark' ? <IconMoon size={14} /> : <IconSun size={14} />}
+      {next === 'dark' ? 'Dark mode' : 'Light mode'}
+    </UnstyledButton>
+  );
+}
+
+function Account({ inSidebar }: { inSidebar?: boolean }) {
   const me = useMe();
   return (
-    <Group justify="space-between" wrap="nowrap" className={dark ? 'side-account' : undefined}>
+    <Group justify="space-between" wrap="nowrap" className={inSidebar ? 'side-account' : undefined}>
       <Box miw={0}>
         <Text size="sm" fw={600} truncate>{me.displayName ?? me.email}</Text>
-        <Text size="xs" c={dark ? 'dark.2' : 'dimmed'} truncate>{roleName(me.role)} · {me.organizationName}</Text>
+        <Text size="xs" c={inSidebar ? undefined : 'dimmed'} className={inSidebar ? 'account-sub' : undefined} truncate>{roleName(me.role)} · {me.organizationName}</Text>
       </Box>
       <UnstyledButton className="icon-button" onClick={() => void signOut()} aria-label="Sign out" title="Sign out">
         <IconLogout size={20} />
@@ -106,10 +119,11 @@ export function AppLayout() {
           <Text className="brand" fw={800} size="lg" mb="lg">Mandujoa</Text>
         </AppShell.Section>
         <AppShell.Section grow>
-          <PageLinks pages={PAGES} current={current} status={status} dark />
+          <PageLinks pages={PAGES} current={current} status={status} inSidebar />
         </AppShell.Section>
         <AppShell.Section pt="md">
-          <Account dark />
+          <Group justify="flex-end" mb="sm"><SchemeToggle /></Group>
+          <Account inSidebar />
         </AppShell.Section>
       </AppShell.Navbar>
 
@@ -148,7 +162,8 @@ export function AppLayout() {
         styles={{ content: { height: "auto", borderTopLeftRadius: "var(--mantine-radius-lg)", borderTopRightRadius: "var(--mantine-radius-lg)" } }}
       >
         <PageLinks pages={rest} current={current} status={status} onNavigate={more.close} />
-        <Box mt="lg" pt="md" className="drawer-account"><Account /></Box>
+        <Group justify="flex-end" mt="lg" className="drawer-scheme"><SchemeToggle /></Group>
+        <Box mt="sm" pt="md" className="drawer-account"><Account /></Box>
       </Drawer>
     </AppShell>
   );

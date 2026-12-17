@@ -113,14 +113,14 @@ This revokes this app's access at ${a.providerName}, deletes the stored tokens, 
                 <span className="muted small" title={formatDate(a.lastCheckedAt)}>
                   checked {a.lastCheckedAt ? formatRelative(a.lastCheckedAt) : 'never'}
                 </span>
-                <button type="button" disabled={busy !== null} onClick={() => void testConnection(a.id)}>
+                <button type="button" className="button-secondary" disabled={busy !== null} onClick={() => void testConnection(a.id)}>
                   {busy === a.id ? 'Checking…' : 'Test connection'}
                 </button>
                 {canReconnect && (
                   <a className="button" href={GOOGLE_START_URL}>Reconnect</a>
                 )}
                 {canDisconnect && (
-                  <button type="button" disabled={busy !== null} onClick={() => void disconnect(a)}>
+                  <button type="button" className="button-danger" disabled={busy !== null} onClick={() => void disconnect(a)}>
                     {busy === `disconnect-${a.id}` ? 'Disconnecting…' : 'Disconnect'}
                   </button>
                 )}
@@ -144,7 +144,7 @@ This revokes this app's access at ${a.providerName}, deletes the stored tokens, 
                         <td title={formatDate(c.nextRunAt)}>{formatRelative(c.nextRunAt)}</td>
                         <td>{Math.round(c.intervalSeconds / 60)} min</td>
                         <td className="num">
-                          <button type="button" disabled={busy !== null || c.running || a.status === 'DISCONNECTED'} onClick={() => void syncNow(c)}>
+                          <button type="button" className="button-secondary" disabled={busy !== null || c.running || a.status === 'DISCONNECTED'} onClick={() => void syncNow(c)}>
                             {busy === c.id ? 'Starting…' : 'Sync now'}
                           </button>
                         </td>

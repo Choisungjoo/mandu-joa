@@ -1,28 +1,46 @@
 /* The shell's own rules (ADR 0010 §4). Values come from the Mantine theme (theme.ts) only. */
 
-/* Dark sidebar, as in the design reference. */
+/* Page and sidebar colours follow the light or dark scheme (--app-* come from theme.ts). */
+body { background: var(--mantine-color-body); color: var(--mantine-color-text); }
+[data-mantine-color-scheme="dark"] { color-scheme: dark; }
+
 .sidebar {
-  background: var(--mantine-color-dark-8);
-  color: var(--mantine-color-dark-0);
-  border-right: 0;
+  background: var(--app-sidebar);
+  color: var(--app-sidebar-text);
+  border-right: 1px solid var(--app-sidebar-line);
 }
-.sidebar .brand { color: var(--mantine-color-white); letter-spacing: .02em; }
+.sidebar .brand { color: var(--app-sidebar-strong); letter-spacing: .02em; }
 .side-link {
-  color: var(--mantine-color-dark-0);
+  color: var(--app-sidebar-text);
   border-radius: var(--mantine-radius-md);
   min-height: 44px;
 }
-.side-link:hover { background: var(--mantine-color-dark-6); }
+.side-link:hover { background: var(--app-sidebar-hover); }
 .side-link[data-active] { background: var(--mantine-color-blue-filled); color: var(--mantine-color-white); }
-.side-link .mantine-NavLink-description { color: var(--mantine-color-dark-2); }
-.side-link[data-tone="ATTENTION"]:not([data-active]) { background: var(--mantine-color-yellow-light); color: var(--mantine-color-yellow-3); }
-.side-link[data-tone="FAILED"]:not([data-active]) { background: var(--mantine-color-red-light); color: var(--mantine-color-red-3); }
-.side-account { border-top: 1px solid var(--mantine-color-dark-5); padding-top: var(--mantine-spacing-md); color: var(--mantine-color-white); }
+.side-link .mantine-NavLink-description { color: var(--app-sidebar-dimmed); }
+.side-link[data-active] .mantine-NavLink-description { color: inherit; opacity: .8; }
+.side-link[data-tone="ATTENTION"]:not([data-active]) { background: var(--mantine-color-yellow-light); color: var(--mantine-color-yellow-light-color); }
+.side-link[data-tone="FAILED"]:not([data-active]) { background: var(--mantine-color-red-light); color: var(--mantine-color-red-light-color); }
+.side-account { border-top: 1px solid var(--app-sidebar-line); padding-top: var(--mantine-spacing-md); color: var(--app-sidebar-strong); }
+.side-account .account-sub { color: var(--app-sidebar-dimmed); }
+.sidebar .icon-button:hover { background: var(--app-sidebar-hover); }
+
+/* The small light/dark switch above the account. */
+.scheme-toggle {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 32px; padding: 0 10px;
+  border-radius: var(--mantine-radius-xl);
+  font-size: var(--mantine-font-size-xs); font-weight: 600;
+  color: var(--app-sidebar-dimmed);
+  border: 1px solid var(--app-sidebar-line);
+}
+.scheme-toggle:hover { background: var(--app-sidebar-hover); color: var(--app-sidebar-text); }
+.drawer-scheme .scheme-toggle { color: var(--mantine-color-dimmed); border-color: var(--mantine-color-default-border); }
 
 .drawer-link { min-height: 44px; border-radius: var(--mantine-radius-md); }
 .drawer-link[data-tone="ATTENTION"]:not([data-active]) { background: var(--mantine-color-yellow-light); }
 .drawer-link[data-tone="FAILED"]:not([data-active]) { background: var(--mantine-color-red-light); }
-.drawer-account { border-top: 1px solid var(--mantine-color-gray-3); }
+.drawer-account { border-top: 1px solid var(--mantine-color-default-border); }
 
 .icon-button {
   display: inline-flex; align-items: center; justify-content: center;
@@ -52,7 +70,49 @@
 .tab-item[data-tone="FAILED"]::after { background: var(--mantine-color-red-filled); }
 .tab-item:focus-visible { outline: 2px solid var(--mantine-color-blue-filled); outline-offset: -4px; }
 
-.login-page { background: var(--mantine-color-gray-0); }
+.login-page { background: var(--mantine-color-body); }
 
-/* Ticket 4's cards inside the new pages: no page frame of their own. */
+/* Header and tab bar on a phone: a step lighter than the page. */
+.phone-header, .tab-bar { background: var(--app-surface); border-color: var(--app-border); }
+
+/* Ticket 4's cards inside the new pages: no page frame of their own, and its colours follow the scheme. */
+.legacy {
+  --bg: var(--mantine-color-body);
+  --card: var(--app-surface);
+  --border: var(--app-border);
+  --text: var(--mantine-color-text);
+  --muted: var(--mantine-color-dimmed);
+  --accent: var(--mantine-color-blue-filled);
+  --ok: var(--mantine-color-green-light-color);
+  --ok-bg: var(--mantine-color-green-light);
+  --warn: var(--mantine-color-yellow-light-color);
+  --warn-bg: var(--mantine-color-yellow-light);
+  --bad: var(--mantine-color-red-light-color);
+  --bad-bg: var(--mantine-color-red-light);
+  --idle: var(--mantine-color-gray-light);
+  color: var(--text);
+}
 .legacy .card { box-shadow: none; }
+/* Buttons sized like Mantine's sm buttons, in the theme's colours: filled for the main action,
+   light blue for routine ones, light red for disconnecting or deleting. */
+.legacy button, .legacy a.button {
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 600;
+  line-height: 1.4;
+  padding: 5px 12px;
+  border-radius: var(--mantine-radius-md);
+  border: 1px solid transparent;
+  background: var(--mantine-color-blue-filled);
+  color: var(--mantine-color-white);
+  transition: background-color .12s;
+}
+.legacy button:not(:disabled):hover, .legacy a.button:hover { background: var(--mantine-color-blue-filled-hover); }
+.legacy .button-secondary { background: var(--mantine-color-blue-light); color: var(--mantine-color-blue-light-color); }
+.legacy .button-secondary:not(:disabled):hover { background: var(--mantine-color-blue-light-hover); }
+.legacy .button-danger { background: var(--mantine-color-red-light); color: var(--mantine-color-red-light-color); border-color: transparent; }
+.legacy .button-danger:not(:disabled):hover { background: var(--mantine-color-red-light-hover); }
+.legacy .button-small { padding: 2px 10px; font-size: var(--mantine-font-size-xs); }
+.legacy textarea, .legacy input, .legacy select { background: var(--mantine-color-body); color: var(--text); border-color: var(--border); }
+
+/* Cards (Mantine Paper) sit a step lighter than the page in both schemes. */
+.mantine-Paper-root { background: var(--app-surface); }
