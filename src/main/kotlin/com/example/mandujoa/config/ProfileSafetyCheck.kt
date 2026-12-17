@@ -103,10 +103,10 @@ class ProfileSafetyCheck : ApplicationListener<ApplicationEnvironmentPreparedEve
             return problems
         }
 
-        /** No real Google reply goes out until login exists; prod refuses publishing altogether (ADR 0006). */
+        /** No real Google reply goes out in Ticket 5 (ADR 0009 §7); prod refuses publishing altogether (ADR 0006). */
         private fun publishModeProblems(mode: String?, prod: Boolean): List<String> = when {
             mode.equals("live", ignoreCase = true) ->
-                listOf("$PUBLISH_MODE=live is refused until the login ticket: approvals cannot yet be tied to an authorized person")
+                listOf("$PUBLISH_MODE=live is refused: live publishing is off until the provider's API access is approved (ADR 0009 §7)")
             prod && !mode.equals("disabled", ignoreCase = true) ->
                 listOf("$PUBLISH_MODE must be disabled in prod, was ${mode ?: "unset"}")
             else -> emptyList()

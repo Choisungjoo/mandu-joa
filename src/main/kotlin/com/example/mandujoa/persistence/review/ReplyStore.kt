@@ -110,16 +110,17 @@ class ReplyStore(private val jdbc: NamedParameterJdbcTemplate) {
 
     /**
      * The record of a reply a person published with one press of Publish (ADR 0007): the exact text,
-     * already approved. The approver stays null until the login ticket. Throws
+     * already approved, with the signed-in user as author and approver (ADR 0009). Throws
      * `DuplicateKeyException` when the review still has an open draft.
      */
-    fun insertApprovedDraft(id: UUID, organizationId: UUID, reviewId: UUID, body: String, at: Instant) {
+    fun insertApprovedDraft(id: UUID, organizationId: UUID, reviewId: UUID, body: String, at: Instant, approvedBy: UUID?) {
         jdbc.update(
             """
-            INSERT INTO response_drafts (id, organization_id, review_id, body, source, status, approved_at)
-            VALUES (:id, :organization, :review, :body, 'MANUAL', 'APPROVED', :at)
+            INSERT INTO response_drafts (id, organization_id, review_id, body, source, status, approved_at,
+                                         created_by_user_id, approved_by_user_id)
+            VALUES (:id, :organization, :review, :body, 'MANUAL', 'APPROVED', :at, :user, :user)
             """.trimIndent(),
-            params("id" to id, "organization" to organizationId, "review" to reviewId, "body" to body, "at" to at),
+            params("id" to id, "organization" to organizationId, "review" to reviewId, "body" to body, "at" to at, "user" to approvedBy),
         )
     }
 

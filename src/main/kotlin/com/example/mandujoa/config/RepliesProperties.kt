@@ -10,7 +10,7 @@ import java.time.Duration
 @ConfigurationProperties(prefix = "app.replies")
 data class RepliesProperties(
     /**
-     * `fake-only`, `disabled` or `live` (refused at startup until the login ticket). A missing or
+     * `fake-only`, `disabled` or `live` (refused at startup: the provider's API access is not approved yet, ADR 0009 §7). A missing or
      * unknown value is treated as `disabled`.
      */
     val publishMode: String? = null,

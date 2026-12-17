@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
+import { AccountPanel } from './AccountPanel';
+import { apiFetch, errorMessage, LOGIN_PATH, type Me } from './api';
 import { ConnectionsCard } from './ConnectionsCard';
+import { LoginPage } from './LoginPage';
 import { RepliesCard } from './RepliesCard';
 import { TopBar } from './TopBar';
 import type { Connections } from './types';
 
 // The user screens, served from /app/ with one address per screen. The operator screen
-// (/status/) is a separate page and is removed before public release.
+// (/status/) is a separate page and is removed before public release. Every screen but the
+// login page needs a signed-in user (ADR 0009); the API answers 401 otherwise and apiFetch
+// sends the browser to /app/login.
 
 type Screen = 'connections' | 'replies';
 
@@ -34,6 +39,13 @@ function readAutoRefresh(): boolean {
 const noChange = async () => {};
 
 export function UserApp() {
+  // The login page is its own screen: no menu, no data.
+  if (window.location.pathname.replace(/\/+$/, '') === LOGIN_PATH) return <LoginPage />;
+  return <SignedInApp />;
+}
+
+function SignedInApp() {
+  const [me, setMe] = useState<Me | null>(null);
   const [screen, setScreen] = useState<Screen>(() => screenAt(window.location.pathname) ?? 'connections');
   const [connections, setConnections] = useState<Connections | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -57,11 +69,18 @@ export function UserApp() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
+  useEffect(() => {
+    void apiFetch('/api/auth/me').then(async (res) => {
+      if (res.ok) setMe((await res.json()) as Me);
+      else setError(await errorMessage(res));
+    });
+  }, []);
+
   const load = useCallback(async () => {
     setRefreshing(true);
     try {
       if (screen === 'connections') {
-        const res = await fetch(CONNECTIONS_URL, { headers: { Accept: 'application/json' }, cache: 'no-store' });
+        const res = await apiFetch(CONNECTIONS_URL);
         if (!res.ok) throw new Error(`The app answered HTTP ${res.status}`);
         setConnections((await res.json()) as Connections);
       }
@@ -104,6 +123,7 @@ export function UserApp() {
   return (
     <main className="page">
       <TopBar current="app" />
+      {me && <AccountPanel me={me} />}
       <header className="header">
         <div>
           <div className="tag">User screens</div>

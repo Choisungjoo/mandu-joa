@@ -3,7 +3,8 @@ package com.example.mandujoa.api.oauth
 import com.example.mandujoa.api.ui.UserScreensController
 import com.example.mandujoa.application.oauth.DisconnectOutcome
 import com.example.mandujoa.application.oauth.OAuthConnectService
-import com.example.mandujoa.application.sync.RequestInfo
+import com.example.mandujoa.api.requestInfo
+import com.example.mandujoa.application.auth.CurrentUser
 import jakarta.servlet.http.HttpServletRequest
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.http.CacheControl
@@ -20,18 +21,18 @@ import org.springframework.web.util.UriComponentsBuilder
 import java.util.UUID
 
 /**
- * Google OAuth connection endpoints (ADR 0006, section 4). Without login they share the user
+ * Google OAuth connection endpoints (ADR 0006, section 4). They share the user
  * screens switch `app.ui.enabled`: on in dev, off by default in staging, refused in prod.
  */
 @RestController
 @RequestMapping("/api/oauth")
 @ConditionalOnProperty(prefix = "app.ui", name = ["enabled"], havingValue = "true", matchIfMissing = true)
-class OAuthController(private val oauth: OAuthConnectService) {
+class OAuthController(private val oauth: OAuthConnectService, private val currentUser: CurrentUser) {
 
     /** Redirects the browser to Google's consent screen; 503 when Google is not enabled. */
     @GetMapping("/google/start")
     fun start(request: HttpServletRequest): ResponseEntity<Any> {
-        val start = oauth.start(requestInfo(request))
+        val start = oauth.start(info(request))
         return if (start.redirectUrl != null) redirect(start.redirectUrl)
         else ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(mapOf("error" to start.error))
     }
@@ -44,7 +45,7 @@ class OAuthController(private val oauth: OAuthConnectService) {
         @RequestParam(required = false) error: String?,
         request: HttpServletRequest,
     ): ResponseEntity<Any> {
-        val outcome = oauth.callback(state, code, error, requestInfo(request))
+        val outcome = oauth.callback(state, code, error, info(request))
         val target = UriComponentsBuilder.fromPath(UserScreensController.CONNECTIONS)
             .queryParam("oauth", outcome.status.name.lowercase())
             .encode().build().toUriString()
@@ -53,7 +54,7 @@ class OAuthController(private val oauth: OAuthConnectService) {
 
     @PostMapping("/accounts/{id}/disconnect")
     fun disconnect(@PathVariable id: UUID, request: HttpServletRequest): ResponseEntity<DisconnectOutcome> {
-        val outcome = oauth.disconnect(id, requestInfo(request))
+        val outcome = oauth.disconnect(id, info(request))
         val status = when (outcome.status) {
             DisconnectOutcome.Status.DISCONNECTED -> HttpStatus.OK
             DisconnectOutcome.Status.NOT_FOUND -> HttpStatus.NOT_FOUND
@@ -65,10 +66,5 @@ class OAuthController(private val oauth: OAuthConnectService) {
     private fun redirect(url: String): ResponseEntity<Any> =
         ResponseEntity.status(HttpStatus.FOUND).header(HttpHeaders.LOCATION, url).cacheControl(CacheControl.noStore()).build()
 
-    /** NGINX passes the client address in X-Real-IP (nginx/default.conf). */
-    private fun requestInfo(request: HttpServletRequest) = RequestInfo(
-        ipAddress = (request.getHeader("X-Real-IP") ?: request.remoteAddr)?.take(45),
-        userAgent = request.getHeader("User-Agent"),
-        requestId = request.getHeader("X-Request-Id")?.take(100),
-    )
+    private fun info(request: HttpServletRequest) = requestInfo(request, currentUser.actor())
 }

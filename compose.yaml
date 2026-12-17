@@ -35,6 +35,11 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/mandujoa
       SPRING_DATASOURCE_USERNAME: mandujoa
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-noa}
+      # First owner (ADR 0009 §3), from .env; used once, when no user exists.
+      BOOTSTRAP_ORGANIZATION_NAME: ${BOOTSTRAP_ORGANIZATION_NAME:-}
+      BOOTSTRAP_OWNER_EMAIL: ${BOOTSTRAP_OWNER_EMAIL:-}
+      BOOTSTRAP_OWNER_PASSWORD: ${BOOTSTRAP_OWNER_PASSWORD:-}
+      TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY:-}
     expose:
       - "8080"
     restart: unless-stopped

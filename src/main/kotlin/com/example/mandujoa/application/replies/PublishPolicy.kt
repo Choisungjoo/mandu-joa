@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component
  * |-------------|--------------------------------------------------------------------------|
  * | `fake-only` | the mock provider, and Google only while none of its URLs points at Google |
  * | `disabled`  | nothing (also a missing or unknown value)                                 |
- * | `live`      | nothing until the login ticket                                            |
+ * | `live`      | nothing: the provider's API access is not approved yet (ADR 0009 §7)      |
  */
 @Component
 class PublishPolicy(private val replies: RepliesProperties, private val google: GoogleProperties) {
@@ -27,11 +27,11 @@ class PublishPolicy(private val replies: RepliesProperties, private val google: 
     /** Null when replies to [providerCode] may be published now; otherwise the reason, for the screen and the audit trail. */
     fun refusal(providerCode: String): String? = when (mode) {
         Mode.DISABLED -> "Publishing replies is disabled here (app.replies.publish-mode=${replies.publishMode ?: "unset"})"
-        Mode.LIVE -> "app.replies.publish-mode=live is refused until the login ticket: approvals are not yet tied to an authorized person"
+        Mode.LIVE -> LIVE_OFF
         Mode.FAKE_ONLY -> when (providerCode) {
             MOCK -> null
             GOOGLE -> googleUrls().firstOrNull(GoogleHosts::pointsAtGoogle)?.let {
-                "Publishing is fake-only and the Google adapter points at Google ($it): no real Google reply is sent until the login ticket"
+                "Publishing is fake-only and the Google adapter points at Google ($it): no real Google reply is sent"
             }
             else -> "Publishing is fake-only and $providerCode is not a fake target"
         }
@@ -43,8 +43,10 @@ class PublishPolicy(private val replies: RepliesProperties, private val google: 
         google.businessInformationBaseUrl, google.verificationsBaseUrl, google.reviewsBaseUrl,
     )
 
-    private companion object {
-        const val MOCK = "MOCK"
-        const val GOOGLE = "GOOGLE_BUSINESS_PROFILE"
+    companion object {
+        /** ADR 0009 §7: login is in place; Google's API approval is still open, so no real reply is sent in Ticket 5. */
+        const val LIVE_OFF = "Live publishing is off: the provider's API access is not approved yet"
+        private const val MOCK = "MOCK"
+        private const val GOOGLE = "GOOGLE_BUSINESS_PROFILE"
     }
 }

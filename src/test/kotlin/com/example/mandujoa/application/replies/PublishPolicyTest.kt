@@ -47,7 +47,7 @@ class PublishPolicyTest {
             assertThat(p.refusal("MOCK")).`as`(mode).isNotNull()
             assertThat(p.refusal("GOOGLE_BUSINESS_PROFILE")).`as`(mode).isNotNull()
         }
-        assertThat(policy("live").refusal("MOCK")).contains("login ticket")
+        assertThat(policy("live").refusal("MOCK")).isEqualTo(PublishPolicy.LIVE_OFF)
         assertThat(policy(null).mode).isEqualTo(PublishPolicy.Mode.DISABLED)
         assertThat(policy(" Fake-Only ").mode).isEqualTo(PublishPolicy.Mode.FAKE_ONLY)
     }

@@ -1,6 +1,7 @@
 package com.example.mandujoa.api.ui
 
 import com.example.mandujoa.PostgresTestConfiguration
+import com.example.mandujoa.SignedInTestConfiguration
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
@@ -12,7 +13,7 @@ import org.springframework.test.web.servlet.get
 /** The user screens work on their own, with the operator status screen switched off. */
 @SpringBootTest(properties = ["app.status.enabled=false", "app.ui.enabled=true", "app.polling.enabled=false"])
 @AutoConfigureMockMvc
-@Import(PostgresTestConfiguration::class)
+@Import(PostgresTestConfiguration::class, SignedInTestConfiguration::class)
 class UserScreensTest(@Autowired private val mvc: MockMvc) {
 
     @Test

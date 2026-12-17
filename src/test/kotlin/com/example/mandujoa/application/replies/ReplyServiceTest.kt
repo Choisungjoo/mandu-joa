@@ -1,6 +1,7 @@
 package com.example.mandujoa.application.replies
 
 import com.example.mandujoa.PostgresTestConfiguration
+import com.example.mandujoa.application.auth.NO_ACTOR
 import com.example.mandujoa.application.sync.ConnectionsService
 import com.example.mandujoa.application.sync.RequestInfo
 import com.example.mandujoa.application.sync.SyncEngine
@@ -142,11 +143,11 @@ class ReplyServiceTest(
         assertThat(trail.map { it["action"] }).containsExactly("reply.approved", "reply.publish_requested", "reply.published")
         assertThat(trail.take(2)).allSatisfy {
             assertThat(it["actor_type"]).isEqualTo("USER")
-            assertThat(it["actor_label"]).isEqualTo(ConnectionsService.ANONYMOUS)
+            assertThat(it["actor_label"]).isEqualTo(NO_ACTOR)
             assertThat(it["ip_address"]).isEqualTo("203.0.113.9")
         }
         assertThat(trail[2]["actor_type"]).isEqualTo("SYSTEM")
-        assertThat(trail[0]["changes"] as String).contains(ConnectionsService.ANONYMOUS).containsPattern("\"via\":\\s*\"publish_button\"")
+        assertThat(trail[0]["changes"] as String).contains(NO_ACTOR).containsPattern("\"via\":\\s*\"publish_button\"")
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.example.mandujoa.api.ui
 
 import com.example.mandujoa.PostgresTestConfiguration
+import com.example.mandujoa.SignedInTestConfiguration
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
@@ -18,7 +19,7 @@ import java.util.UUID
  */
 @SpringBootTest(properties = ["app.ui.enabled=false", "app.polling.enabled=false"])
 @AutoConfigureMockMvc
-@Import(PostgresTestConfiguration::class)
+@Import(PostgresTestConfiguration::class, SignedInTestConfiguration::class)
 class UserScreensDisabledTest(@Autowired private val mvc: MockMvc) {
 
     @Test
@@ -26,9 +27,13 @@ class UserScreensDisabledTest(@Autowired private val mvc: MockMvc) {
         for (path in listOf("/app", "/app/", "/app/connections", "/app/replies", "/app/index.html")) {
             mvc.get(path).andExpect { status { isNotFound() } }
         }
-        // Spellings the static file handler would still resolve to /app/index.html.
+        // Spellings the static file handler would still resolve to /app/index.html. Spring Security's
+        // firewall now refuses some of them first (400); either way the page is not served.
         for (raw in listOf("/%61pp/index.html", "/app;x=1/index.html", "//app/index.html")) {
-            mvc.get(URI(raw)).andExpect { status { isNotFound() } }
+            mvc.get(URI(raw)).andExpect {
+                status { is4xxClientError() }
+                content { string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("<div id=\"root\">"))) }
+            }
         }
     }
 

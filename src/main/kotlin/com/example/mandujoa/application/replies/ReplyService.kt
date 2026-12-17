@@ -5,6 +5,9 @@ import com.example.mandujoa.application.sync.ConnectionsService
 import com.example.mandujoa.application.sync.ProviderRegistry
 import com.example.mandujoa.application.sync.RequestInfo
 import com.example.mandujoa.config.RepliesProperties
+import com.example.mandujoa.application.auth.Actor
+import com.example.mandujoa.application.auth.NO_ACTOR
+import com.example.mandujoa.application.auth.userEvent
 import com.example.mandujoa.persistence.audit.AuditEvent
 import com.example.mandujoa.persistence.audit.AuditEventRepository
 import com.example.mandujoa.persistence.review.ProviderRecordUpserter
@@ -83,8 +86,8 @@ data class PublishOutcome(val status: Status, val publication: Publication? = nu
 /**
  * The reply flow (ADR 0006, section 5, amended by ADR 0007): a person presses Publish next to the
  * exact text, which is recorded as an approved draft and queued in one step; Delete reply asks for a
- * confirmation first. Every action is audited as `anonymous (no login)` until the login ticket, and
- * every outcome, failures included, is stored on the publication and audited by the system.
+ * confirmation first. Every action is audited with the signed-in user (ADR 0009 §5); a viewer can't
+ * publish or delete (§6). Every outcome, failures included, is stored on the publication and audited by the system.
  *
  * A publication is attempted at once; a temporary failure (`TRANSIENT`, `RATE_LIMITED`) queues it
  * again with the same idempotency key for [runDue], the retry job's entry point.
@@ -106,7 +109,9 @@ class ReplyService(
 
     // --- Screen ---------------------------------------------------------------------------
 
-    fun replies(filter: ReplyFilter = ReplyFilter.ALL, limit: Int = MAX_REVIEWS): RepliesView {
+    /** The Replies card for [actor]: a viewer sees why every Publish button is off. */
+    fun replies(filter: ReplyFilter = ReplyFilter.ALL, limit: Int = MAX_REVIEWS, actor: Actor? = null): RepliesView {
+        val viewerReason = if (actor != null && !actor.canPublish) VIEWER_MESSAGE else null
         val rows = store.replyRows(filter.store, limit)
         val refusals = registry.codes.mapNotNull { code -> policy.refusal(code)?.let { code to it } }.toMap()
         return RepliesView(
@@ -119,7 +124,7 @@ class ReplyService(
                 val liveReply = row.reply != null && row.reply.removedAt == null && row.replyStatus == ANSWERED
                 ReviewReplyView(
                     review = row,
-                    publishBlockedReason = refusals[row.providerCode] ?: blocked(row.providerCode, row.accountStatus, row.locationStatus, row.hasVoiceOfMerchant),
+                    publishBlockedReason = viewerReason ?: refusals[row.providerCode] ?: blocked(row.providerCode, row.accountStatus, row.locationStatus, row.hasVoiceOfMerchant),
                     canDeleteReply = liveReply && row.replyPublishedHere,
                 )
             },
@@ -142,6 +147,7 @@ class ReplyService(
                 mapOf("provider" to target.providerCode, "bytes" to bytes(body), "result" to "refused", "reason" to reason), request)
             PublishOutcome(status, message = reason)
         }
+        if (request.actor?.canPublish == false) return refuse(PublishOutcome.Status.REFUSED, VIEWER_MESSAGE)
         invalidReason(body)?.let { return refuse(PublishOutcome.Status.INVALID, it) }
         refusal(target)?.let { return refuse(PublishOutcome.Status.REFUSED, it) }
         if (store.inFlight(reviewId) != null) return refuse(PublishOutcome.Status.CONFLICT, IN_PROGRESS_MESSAGE)
@@ -151,14 +157,14 @@ class ReplyService(
         try {
             tx.executeWithoutResult {
                 store.supersedeOpenDrafts(reviewId)
-                store.insertApprovedDraft(draftId, target.organizationId, reviewId, body, Instant.now())
+                store.insertApprovedDraft(draftId, target.organizationId, reviewId, body, Instant.now(), request.actor?.userId)
                 store.insertPublication(id, target.organizationId, draftId, reviewId, PUBLISH, body)
             }
         } catch (e: DuplicateKeyException) {
             return refuse(PublishOutcome.Status.CONFLICT, IN_PROGRESS_MESSAGE)
         }
         audit(target.organizationId, "reply.approved", DRAFT, draftId,
-            mapOf("reviewId" to reviewId, "via" to "publish_button", "approvedBy" to ConnectionsService.ANONYMOUS), request)
+            mapOf("reviewId" to reviewId, "via" to "publish_button", "approvedBy" to (request.actor?.email ?: NO_ACTOR)), request)
         audit(target.organizationId, "reply.publish_requested", PUBLICATION, id,
             mapOf("draftId" to draftId, "reviewId" to reviewId, "provider" to target.providerCode,
                 "bytes" to bytes(body), "idempotencyKey" to id.toString(), "result" to "queued"),
@@ -177,6 +183,7 @@ class ReplyService(
                 mapOf("provider" to target.providerCode, "result" to "refused", "reason" to reason), request)
             PublishOutcome(status, message = reason)
         }
+        if (request.actor?.canPublish == false) return refuse(PublishOutcome.Status.REFUSED, VIEWER_MESSAGE)
         if (target.replyStatus != ANSWERED) return refuse(PublishOutcome.Status.CONFLICT, "The review has no reply to delete")
         val published = store.publishedDraft(reviewId)
             ?: return refuse(PublishOutcome.Status.CONFLICT,
@@ -355,11 +362,8 @@ class ReplyService(
     private fun prefix(kind: String) = if (kind == DELETE) "reply.delete" else "reply.publish"
 
     private fun audit(organizationId: UUID, action: String, entityType: String, entityId: UUID, details: Map<String, Any?>, request: RequestInfo) {
-        auditEvents.save(
-            AuditEvent.byUser(organizationId, null, ConnectionsService.ANONYMOUS, action, entityType, entityId,
-                json.writeValueAsString(details + ("at" to Instant.now().toString())))
-                .withRequest(request.ipAddress, request.userAgent?.take(512), request.requestId),
-        )
+        auditEvents.save(userEvent(organizationId, request, action, entityType, entityId,
+            json.writeValueAsString(details + ("at" to Instant.now().toString()))))
     }
 
     /** Outcomes are the system's: they happen at once or later in the retry job. */
@@ -380,6 +384,7 @@ class ReplyService(
         private const val DRAFT = "response_draft"
         private const val PUBLICATION = "response_publication"
         private const val REVIEW = "review"
+        const val VIEWER_MESSAGE = "Viewers can't publish replies"
         private const val IN_PROGRESS_MESSAGE = "Another reply action for this review is still in progress"
         private const val ANSWERED = "ANSWERED"
         private const val UNANSWERED = "UNANSWERED"

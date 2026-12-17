@@ -8,6 +8,7 @@ import com.example.mandujoa.application.sync.ProviderRegistry
 import com.example.mandujoa.application.sync.RequestInfo
 import com.example.mandujoa.config.GoogleProperties
 import com.example.mandujoa.config.PollingProperties
+import com.example.mandujoa.application.auth.userEvent
 import com.example.mandujoa.persistence.audit.AuditEvent
 import com.example.mandujoa.persistence.audit.AuditEventRepository
 import com.example.mandujoa.persistence.credentials.OAuthCredentialRepository
@@ -61,7 +62,7 @@ data class DisconnectOutcome(val status: Status, val accountIds: List<UUID> = em
  *
  * Every outcome is stored (`oauth_states`, shown on the Connections card) and audited
  * (`oauth.connect_started`, `oauth.connected`, `oauth.failed`, `oauth.disconnected`).
- * Until the login ticket, connections belong to the demo organization.
+ * New connections belong to the signed-in user's organization (ADR 0009).
  */
 @Service
 class OAuthConnectService(
@@ -94,15 +95,16 @@ class OAuthConnectService(
 
     fun start(request: RequestInfo): OAuthStart {
         val google = provider() ?: return OAuthStart(null, "Google Business Profile is not enabled (app.google.enabled)")
-        val organization = organization()
+        // The signed-in user's organization (ADR 0009); the demo organization only without one (tests).
+        val organizationId = request.actor?.organizationId ?: organization().id
         val state = randomToken()
         val verifier = randomToken()
         val id = UUID.randomUUID()
         tx.executeWithoutResult {
             states.cleanup(KEEP_ATTEMPTS)
-            states.insert(id, PROVIDER, organization.id, hash(state), verifier, Instant.now().plus(STATE_TTL))
+            states.insert(id, PROVIDER, organizationId, hash(state), verifier, Instant.now().plus(STATE_TTL))
         }
-        audit(organization.id, "oauth.connect_started", "oauth_state", id, mapOf("provider" to PROVIDER), request)
+        audit(organizationId, "oauth.connect_started", "oauth_state", id, mapOf("provider" to PROVIDER), request)
         return OAuthStart(google.consent.authorizationUrl(state, challenge(verifier), settings.redirectUri))
     }
 
@@ -275,11 +277,8 @@ class OAuthConnectService(
     }
 
     private fun audit(organizationId: UUID, action: String, entityType: String?, entityId: UUID?, details: Map<String, Any?>, request: RequestInfo) {
-        auditEvents.save(
-            AuditEvent.byUser(organizationId, null, ConnectionsService.ANONYMOUS, action, entityType, entityId,
-                json.writeValueAsString(details + ("at" to Instant.now().toString())))
-                .withRequest(request.ipAddress, request.userAgent?.take(512), request.requestId),
-        )
+        auditEvents.save(userEvent(organizationId, request, action, entityType, entityId,
+            json.writeValueAsString(details + ("at" to Instant.now().toString()))))
     }
 
     private fun randomToken(): String = ByteArray(32).also(random::nextBytes).let { Base64.getUrlEncoder().withoutPadding().encodeToString(it) }
