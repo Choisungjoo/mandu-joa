@@ -36,7 +36,25 @@ data class ConnectionsView(
     /** Recent OAuth connection attempts and how they ended (`oauth_states`). */
     val oauthAttempts: List<OAuthStateRepository.Attempt> = emptyList(),
 ) {
-    data class AccountView(val account: SyncStore.AccountRow, val configurations: List<SyncStore.ConfigurationRow>)
+    /**
+     * One account with what may be done to it, decided here (ADR 0010 §2): the screen shows
+     * Reconnect and Disconnect only when these say so.
+     */
+    data class AccountView(
+        val account: SyncStore.AccountRow,
+        val configurations: List<SyncStore.ConfigurationRow>,
+        val canReconnect: Boolean = false,
+        val canDisconnect: Boolean = false,
+    )
+}
+
+/**
+ * How a page looks in the menu (ADR 0010 §4): a tint when it needs the user, decided on the server.
+ * `FAILED` (red) beats `ATTENTION` (yellow); null is no tint.
+ */
+data class NavStatus(val connections: PageStatus) {
+    data class PageStatus(val tone: Tone?, val count: Int)
+    enum class Tone { ATTENTION, FAILED }
 }
 
 data class ManualSyncOutcome(val status: Status, val configurationId: UUID) {
@@ -69,12 +87,37 @@ class ConnectionsService(
     fun connections(): ConnectionsView {
         val accounts = store.accountRows(MAX_ACCOUNTS)
         val configurations = store.configurationRows(accounts.map { it.id }).groupBy { it.accountId }
+        val connectAvailable = registry.find(GOOGLE) is OAuthConsent
         return ConnectionsView(
-            accounts.map { ConnectionsView.AccountView(it, configurations[it.id].orEmpty()) },
+            accounts.map {
+                ConnectionsView.AccountView(
+                    it, configurations[it.id].orEmpty(),
+                    // Only OAuth accounts (Google) can be reconnected or disconnected (ADR 0006 §4).
+                    canReconnect = it.providerCode == GOOGLE && it.status != ACTIVE && connectAvailable,
+                    canDisconnect = it.providerCode == GOOGLE && it.status != DISCONNECTED,
+                )
+            },
             store.recentRuns(RECENT_RUNS),
-            googleConnectAvailable = registry.find(GOOGLE) is OAuthConsent,
+            googleConnectAvailable = connectAvailable,
             oauthAttempts = oauthStates.recent(OAUTH_ATTEMPTS),
         )
+    }
+
+    /**
+     * The Connections page's tint: red when a connected account is in error or one of its syncs keeps
+     * failing, yellow when an account needs to be reconnected. The count is the accounts concerned.
+     */
+    fun navStatus(): NavStatus {
+        val accounts = store.accountRows(MAX_ACCOUNTS).filter { it.status != DISCONNECTED }
+        val configurations = store.configurationRows(accounts.map { it.id }).groupBy { it.accountId }
+        val failed = accounts.filter { a -> a.status == ERROR || configurations[a.id].orEmpty().any { it.enabled && it.consecutiveFailures > 0 } }
+        val attention = accounts.filter { it.status == REAUTH_REQUIRED }
+        val tone = when {
+            failed.isNotEmpty() -> NavStatus.Tone.FAILED
+            attention.isNotEmpty() -> NavStatus.Tone.ATTENTION
+            else -> null
+        }
+        return NavStatus(NavStatus.PageStatus(tone, (failed + attention).distinctBy { it.id }.size))
     }
 
     /**
@@ -151,5 +194,9 @@ class ConnectionsService(
         private const val RECENT_RUNS = 10
         private const val OAUTH_ATTEMPTS = 5
         private const val GOOGLE = "GOOGLE_BUSINESS_PROFILE"
+        private const val ACTIVE = "ACTIVE"
+        private const val DISCONNECTED = "DISCONNECTED"
+        private const val ERROR = "ERROR"
+        private const val REAUTH_REQUIRED = "REAUTH_REQUIRED"
     }
 }

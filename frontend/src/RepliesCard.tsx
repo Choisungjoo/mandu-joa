@@ -1,3 +1,4 @@
+import { providerName } from './labels';
 import { apiFetch } from './api';
 import { useCallback, useEffect, useState } from 'react';
 import { Card } from './Card';
@@ -32,14 +33,12 @@ function stars(rating: number | null): string {
   return rating == null ? 'no rating' : '★'.repeat(rating) + '☆'.repeat(5 - rating);
 }
 
-const PROVIDER_NAME: Record<string, string> = { GOOGLE_BUSINESS_PROFILE: 'Google', MOCK: 'the mock provider' };
-
 /**
  * One location's average rating and review count, exactly as its provider reports them for the
  * whole location (ADR 0008); never worked out from the reviews listed below.
  */
 function LocationRatingLine({ location: l }: { location: LocationRating }) {
-  const provider = PROVIDER_NAME[l.providerCode] ?? label(l.providerCode);
+  const provider = providerName(l.providerCode);
   const name = l.name ?? 'Unnamed location';
   if (!l.hasVoiceOfMerchant) {
     return (

@@ -1,0 +1,58 @@
+/* The shell's own rules (ADR 0010 §4). Values come from the Mantine theme (theme.ts) only. */
+
+/* Dark sidebar, as in the design reference. */
+.sidebar {
+  background: var(--mantine-color-dark-8);
+  color: var(--mantine-color-dark-0);
+  border-right: 0;
+}
+.sidebar .brand { color: var(--mantine-color-white); letter-spacing: .02em; }
+.side-link {
+  color: var(--mantine-color-dark-0);
+  border-radius: var(--mantine-radius-md);
+  min-height: 44px;
+}
+.side-link:hover { background: var(--mantine-color-dark-6); }
+.side-link[data-active] { background: var(--mantine-color-blue-filled); color: var(--mantine-color-white); }
+.side-link .mantine-NavLink-description { color: var(--mantine-color-dark-2); }
+.side-link[data-tone="ATTENTION"]:not([data-active]) { background: var(--mantine-color-yellow-light); color: var(--mantine-color-yellow-3); }
+.side-link[data-tone="FAILED"]:not([data-active]) { background: var(--mantine-color-red-light); color: var(--mantine-color-red-3); }
+.side-account { border-top: 1px solid var(--mantine-color-dark-5); padding-top: var(--mantine-spacing-md); color: var(--mantine-color-white); }
+
+.drawer-link { min-height: 44px; border-radius: var(--mantine-radius-md); }
+.drawer-link[data-tone="ATTENTION"]:not([data-active]) { background: var(--mantine-color-yellow-light); }
+.drawer-link[data-tone="FAILED"]:not([data-active]) { background: var(--mantine-color-red-light); }
+.drawer-account { border-top: 1px solid var(--mantine-color-gray-3); }
+
+.icon-button {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 44px; min-height: 44px;
+  border-radius: var(--mantine-radius-md);
+  color: inherit;
+}
+.icon-button:hover { background: var(--mantine-color-gray-light-hover); }
+
+/* Phone: bottom tabs above the home indicator. */
+.tab-bar { padding-bottom: env(safe-area-inset-bottom); }
+.tab-row { display: grid; grid-template-columns: repeat(4, 1fr); height: 100%; }
+.tab-item {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  min-height: 44px;
+  font: inherit; font-size: var(--mantine-font-size-xs); font-weight: 600;
+  color: var(--mantine-color-dimmed);
+  background: none; border: 0; text-decoration: none; cursor: pointer;
+  position: relative;
+}
+.tab-item[data-active] { color: var(--mantine-color-blue-filled); }
+.tab-item[data-tone]::after {
+  content: ''; position: absolute; top: 8px; left: calc(50% + 10px);
+  width: 8px; height: 8px; border-radius: 50%;
+}
+.tab-item[data-tone="ATTENTION"]::after { background: var(--mantine-color-yellow-filled); }
+.tab-item[data-tone="FAILED"]::after { background: var(--mantine-color-red-filled); }
+.tab-item:focus-visible { outline: 2px solid var(--mantine-color-blue-filled); outline-offset: -4px; }
+
+.login-page { background: var(--mantine-color-gray-0); }
+
+/* Ticket 4's cards inside the new pages: no page frame of their own. */
+.legacy .card { box-shadow: none; }

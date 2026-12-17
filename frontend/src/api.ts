@@ -1,3 +1,4 @@
+import type { Role } from './labels';
 // Every call to the app's API goes through apiFetch (ADR 0009): it sends the session cookie, adds the
 // CSRF token to every change, and sends a signed-out user to the login page. Nothing about the
 // session is kept in the browser's storage; the cookies are the app's.
@@ -56,7 +57,7 @@ export type Me = {
   displayName: string | null;
   organizationId: string;
   organizationName: string;
-  role: 'OWNER' | 'ADMIN' | 'MANAGER' | 'VIEWER';
+  role: Role;
   canPublish: boolean;
 };
 

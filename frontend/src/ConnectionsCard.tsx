@@ -28,7 +28,6 @@ function configState(c: ConfigurationRow): { label: string; tone: 'ok' | 'warn' 
 }
 
 /** Sync now and Test connection (ADR 0005). Both are recorded in audit_events. */
-const GOOGLE = 'GOOGLE_BUSINESS_PROFILE';
 const GOOGLE_START_URL = '/api/oauth/google/start';
 const ATTEMPT_TONE: Record<OAuthAttempt['status'], 'ok' | 'warn' | 'bad'> = {
   CONNECTED: 'ok', PENDING: 'warn', USED: 'warn', EXPIRED: 'warn', FAILED: 'bad',
@@ -102,7 +101,7 @@ This revokes this app's access at ${a.providerName}, deletes the stored tokens, 
       {connections.accounts.length === 0 ? (
         <p className="muted small">No connected accounts yet.</p>
       ) : (
-        connections.accounts.map(({ account: a, configurations }) => (
+        connections.accounts.map(({ account: a, configurations, canReconnect, canDisconnect }) => (
           <div key={a.id} className="connection">
             <div className="connection-head">
               <div>
@@ -117,10 +116,10 @@ This revokes this app's access at ${a.providerName}, deletes the stored tokens, 
                 <button type="button" disabled={busy !== null} onClick={() => void testConnection(a.id)}>
                   {busy === a.id ? 'Checking…' : 'Test connection'}
                 </button>
-                {a.providerCode === GOOGLE && a.status !== 'ACTIVE' && connections.googleConnectAvailable && (
+                {canReconnect && (
                   <a className="button" href={GOOGLE_START_URL}>Reconnect</a>
                 )}
-                {a.providerCode === GOOGLE && a.status !== 'DISCONNECTED' && (
+                {canDisconnect && (
                   <button type="button" disabled={busy !== null} onClick={() => void disconnect(a)}>
                     {busy === `disconnect-${a.id}` ? 'Disconnecting…' : 'Disconnect'}
                   </button>
