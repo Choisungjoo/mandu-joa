@@ -126,3 +126,7 @@ These run at the last merge against PostgreSQL (Testcontainers), together with A
 - **Records:** every published reply still has a `response_drafts` row with the sent text and approval time, so the audit trail and delete-own-reply work as before.
 - **Until login:** the approver is `anonymous (no login)`, and live publishing stays off (ADR 0006).
 - **ADR 0006:** when this ADR is accepted, ADR 0006 gets an amendment line pointing here.
+
+## Amendments
+
+- **2026-12-15 (ADR [0011](0011-drafts-and-publish-confirmation.md)):** §1 and §2 are superseded for Ticket 5's Inbox: drafts come back, saved automatically on the server, and Publish opens a dialog where only **Confirm publish** sends the exact saved text. §3 (the drafts table as the record of what was sent) and §4 (two windows) stay.

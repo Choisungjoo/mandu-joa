@@ -89,3 +89,7 @@ These run at the merge against PostgreSQL (Testcontainers), together with ADR 00
 - One migration (V10), one optional field on `Page`, one more retention statement.
 - After 30 days without a successful sync, the figures disappear instead of going stale.
 - `ticket-4-done` stays on `83fc030` (tags are never moved); this work gets its own tag `adr-0008`.
+
+## Amendments
+
+- **2026-12-15 (ADRs [0010](0010-dashboard-frontend-structure.md), [0012](0012-dashboard-data-rules.md)):** §5 is superseded. The Replies screen gives way to the Ticket 5 dashboard, where each location's figures appear on the Overview (and the Connections page lists the locations); the `GET /api/replies` field moves to the Overview view. §1–§4 stay: the figures are still shown only as the provider sends them. The roadmap's daily counts (C) and analytics (B) keep within this ADR's rejection of a history table of Google's figures.
