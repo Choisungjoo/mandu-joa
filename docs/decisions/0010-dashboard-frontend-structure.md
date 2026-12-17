@@ -92,3 +92,35 @@ At the merge of Stage 2 and again at the end of Ticket 5:
 - One new dependency, `react-router`.
 - The Connections card of Ticket 4 moves into the Connections page. The Replies card is replaced by the Inbox.
 - Pages can be added later in Ticket 5 without changing the shell.
+
+## Amendments
+
+### 2026-12-17: design template, Mantine, and the responsive criteria (owner's decision)
+
+The owner chose the visual reference and the responsive rules before Stage 2. They change §1, §4, §5 and the component-library alternative as follows.
+
+**1. Visual reference, not a copy.**
+- Reference: design-sparx's Mantine analytics dashboard (github.com/design-sparx/mantine-analytics-dashboard). It has a dark sidebar, a blue accent and a card dashboard.
+- Its license is MIT (checked 2026-12-17: "Copyright (c) 2023 Kelvin Kiprop"). It is a Next.js app, so none of its code or file structure is taken over. Our layout and colours are rebuilt in our own Vite + React app, with the template as a picture to look at.
+- If any of its code is ever copied, its MIT notice is kept with it.
+
+**2. Mantine is the component library.**
+- `@mantine/core` and `@mantine/hooks` join the frontend. They supply the layout shell (`AppShell`), drawers, sheets, forms and dialogs.
+- Mantine 9 needs React 19, so Stage 2 moves the app from React 18 to React 19 (§1 otherwise unchanged).
+- **§5, the tokens:** the theme is one file, `theme.ts`, built with Mantine's `createTheme`. It holds colours, font sizes, spacing and radii, and Mantine turns them into CSS variables. Components use the theme only, never fixed values. The later Settings options (font size, colour-blind palette) change theme values only, so they apply on phones too.
+
+**3. Phone layout (§4).**
+- The bottom tabs stay: Overview, Inbox, Analytics, More. **More** opens a drawer with the other pages, like the template's menu.
+- The top bar on a phone shows only the page title and notifications.
+- **Overview on a phone:** the top shows only three large numbers, "needs reply N", "new N" and "failed N". Stat cards sit in a 2×2 grid.
+- **Inbox on a phone:** the table becomes a list of cards. An item opens a full-screen detail.
+- **Touch:** targets are at least 44 px. The reply box and the Publish button stay visible above the keyboard. The publish confirmation (ADR 0011) is a bottom sheet on a phone and a dialog on a desktop.
+- **Desktop:** the sidebar, and wide tables.
+
+**4. How it is checked.**
+- Every PR from Stage 2 on carries screenshots at 375, 768 and 1280 px.
+- The Playwright E2E of the plan (sign in → Inbox → reply) also runs at phone size.
+
+**5. Mobile app.**
+- Ticket 5 stays a responsive web app.
+- A PWA (home-screen icon, full screen) is a possible follow-up, not decided. A native app is out of scope.

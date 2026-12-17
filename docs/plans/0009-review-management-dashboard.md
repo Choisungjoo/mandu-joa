@@ -63,13 +63,14 @@ Branch `feature/login`. **The heaviest Stage of Part 1:** every existing control
 
 Branch `feature/app-shell`.
 
+- **Dependencies:** React 19 (from 18), `@mantine/core`, `@mantine/hooks`, `react-router` (ADR 0010, 2026-12-17 amendment). The design-sparx Mantine dashboard is the visual reference only.
 - **Routes:** `react-router` with `/app/login`, `/app/`, `/app/inbox`, `/app/inbox/:id` and `/app/connections`. The old addresses lead to the new pages.
 - **`UserScreensController`:** forward every non-file `/app/**` address.
 - **Layout:**
-  - sidebar on desktop and bottom tabs on phones;
-  - breakpoints at 768 and 1200 px;
+  - Mantine `AppShell`: dark sidebar on desktop; on phones bottom tabs (Overview, Inbox, Analytics, More) and a top bar with title and notifications only; More opens a drawer;
+  - breakpoints at 768 and 1200 px; touch targets at least 44 px;
   - status tints for pages that need attention.
-- **`theme.css`:** the tokens.
+- **`theme.ts`:** Mantine `createTheme` with every colour, font size, spacing and radius; components use only the theme.
 - **Pages:**
   - the Ticket 4 Connections card moves into the Connections page;
   - Overview and Inbox are empty pages with headers.
@@ -79,7 +80,7 @@ Branch `feature/app-shell`.
 - `UserScreensControllerTest` (routes, deep links, old addresses);
 - `FrontendRulesTest`;
 - the frontend build;
-- a manual check on `mandujoa.local` at phone and desktop widths.
+- screenshots at 375, 768 and 1280 px in the PR (from Stage 2 on, every PR).
 
 ### Ticket 5 Stage 3: Inbox (ADR 0011, ADR 0012 §3)
 
@@ -166,7 +167,7 @@ Branch `feature/overview`.
    4. autosave a draft;
    5. confirm a publish;
    6. see the reply as published in the Inbox and the counts changed on the Overview.
-2. **One Playwright end-to-end test** of the same flow in a browser against the `dev` Docker setup. It runs locally (no CI yet).
+2. **One Playwright end-to-end test** of the same flow in a browser against the `dev` Docker setup. It runs locally (no CI yet), at desktop size and again at phone size (375 px).
 3. **The architecture tests** of ADRs 0009–0012, plus `SyncEngineTest`, `GoogleSyncEngineTest`, `RetentionOutcomeTest`, `PersistenceIntegrationTest`, `ArchitectureTest` and `DatabaseStatusApiTest`, because login, V11 and V12 touch them.
 4. **Milestone:** the tag `adr-0012` and a GitHub Release "Ticket 5: Part 1".
 
