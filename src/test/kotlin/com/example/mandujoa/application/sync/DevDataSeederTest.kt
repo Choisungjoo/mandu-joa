@@ -7,11 +7,17 @@ import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
+import org.springframework.test.context.ContextConfiguration
 import org.springframework.jdbc.core.JdbcTemplate
 
-/** The dev profile (the test default) runs the mock provider and seeds demo data at startup. */
+/**
+ * The dev profile runs the mock provider and seeds demo data at startup. The database is shared by all
+ * test classes (other tests create the demo organization too), so it is emptied before this test's
+ * application starts: what the assertions find is what the startup seeded.
+ */
 @SpringBootTest(properties = ["app.provider.mode=mock", "app.mock.seed=true"])
 @Import(PostgresTestConfiguration::class)
+@ContextConfiguration(initializers = [PostgresTestConfiguration.EmptyDatabase::class])
 class DevDataSeederTest(
     @Autowired private val seeder: DevDataSeeder,
     @Autowired private val registry: ProviderRegistry,

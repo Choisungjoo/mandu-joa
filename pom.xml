@@ -202,6 +202,12 @@
                         <app.polling.enabled>false</app.polling.enabled>
                         <app.mock.seed>false</app.mock.seed>
                         <app.replies.retry.enabled>false</app.replies.retry.enabled>
+                        <!--
+                          All test contexts share one PostgreSQL container (PostgresTestConfiguration) and stay
+                          cached, each with its own pool: keep one idle connection per pool, not ten.
+                        -->
+                        <spring.datasource.hikari.minimum-idle>1</spring.datasource.hikari.minimum-idle>
+                        <spring.datasource.hikari.idle-timeout>10000</spring.datasource.hikari.idle-timeout>
                     </systemPropertyVariables>
                 </configuration>
             </plugin>
