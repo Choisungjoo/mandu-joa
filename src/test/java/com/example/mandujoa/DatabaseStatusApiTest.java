@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import org.hamcrest.Matchers;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -20,6 +21,15 @@ import org.springframework.test.web.servlet.MockMvc;
 class DatabaseStatusApiTest {
 
     @Autowired MockMvc mvc;
+
+    /**
+     * The status of a healthy database with nothing failing. The database is shared by all test
+     * classes, and others leave failed sync runs and failed retention runs behind on purpose.
+     */
+    @BeforeEach
+    void emptyDatabase() {
+        PostgresTestConfiguration.emptyDatabase();
+    }
 
     @Test
     void reportsDatabaseStatusAsJson() throws Exception {

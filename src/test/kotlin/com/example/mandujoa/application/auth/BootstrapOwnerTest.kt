@@ -6,12 +6,14 @@ import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
+import org.springframework.test.context.ContextConfiguration
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.security.crypto.password.PasswordEncoder
 
 /**
  * ADR 0009 architecture test 2: an empty database plus the variables gives one organization and one
- * owner; a second start creates nothing. The demo seeder is off, so the database starts empty.
+ * owner; a second start creates nothing. The database is shared by all test classes, so it is emptied
+ * before this test's application starts; the demo seeder is off, so nothing else writes to it.
  */
 @SpringBootTest(
     properties = [
@@ -21,6 +23,7 @@ import org.springframework.security.crypto.password.PasswordEncoder
     ],
 )
 @Import(PostgresTestConfiguration::class)
+@ContextConfiguration(initializers = [PostgresTestConfiguration.EmptyDatabase::class])
 class BootstrapOwnerTest(
     @Autowired private val bootstrap: BootstrapOwner,
     @Autowired private val jdbc: JdbcTemplate,
