@@ -64,6 +64,10 @@ Each provider is one Spring bean. It implements a base interface plus only the c
   6. The success and failure updates of `polling_configurations` are SQL too, guarded by `lease_owner`, and release the lease in the same statement. **One backoff formula only:** the existing `PollingConfiguration.recordSuccess/recordFailure` (a fixed `2^min(failures, 6)` cap, no jitter) are removed from the Java entity, so the engine's formula is the single source.
 - **Isolation:** each configuration runs in its own try/catch and transactions. A failure is recorded and the scheduler moves on, so one broken integration does not stop the others.
 - **Discovery:** a `LOCATIONS` run upserts locations and creates a `REVIEWS` (and, if supported, `INTERACTIONS`) configuration for each new location, idempotently against `uq_polling_configurations_scope` (`INSERT … ON CONFLICT DO NOTHING`).
+- **Amendment (2026-12-22):** three cases stayed stuck under the rules above. They now recover by themselves:
+  - **An account in `ERROR` stays due** (its last connection check failed for a temporary reason). Every run starts with the same check, which sets it back to `ACTIVE`. Before, nothing polled the account again until someone pressed **Test connection**. `REAUTH_REQUIRED` and `DISCONNECTED` still wait for the user.
+  - **A refused saved page token is dropped.** When the first page a run asks for is refused (`PERMANENT`) and it came from a saved `page_token`, the next run lists from the start. Before, every later run sent the same token and failed the same way.
+  - **An interrupted run is closed.** A run left `RUNNING` by a crash or a restart is set to `FAILED` by the configuration's next run, with a `sync_errors` row `INTERRUPTED`. Before, it stayed `RUNNING` for ever.
 - **Webhook room:** the engine's entry point is `sync(configurationId, trigger)`. A future webhook controller calls it with `WEBHOOK` (already allowed in `sync_runs.trigger_type`); providers may later add an event capability. Polling stays the baseline.
 
 ### 3. Manual sync and screens
