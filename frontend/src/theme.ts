@@ -39,7 +39,9 @@ export const theme = createTheme({
 
 /** The app's own surface colours for each scheme, as CSS variables (`--app-*`); app.css uses only these and Mantine's. */
 export const cssVariablesResolver: CSSVariablesResolver = (t) => ({
-  variables: {},
+  variables: {
+    '--app-touch-target': `${t.other.touchTarget}px`,
+  },
   light: {
     '--mantine-color-body': '#eaeef4',
     '--app-surface': '#f8f9fb',

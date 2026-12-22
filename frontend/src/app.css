@@ -13,7 +13,7 @@ body { background: var(--mantine-color-body); color: var(--mantine-color-text); 
 .side-link {
   color: var(--app-sidebar-text);
   border-radius: var(--mantine-radius-md);
-  min-height: 44px;
+  min-height: var(--app-touch-target);
 }
 .side-link:hover { background: var(--app-sidebar-hover); }
 .side-link[data-active] { background: var(--mantine-color-blue-filled); color: var(--mantine-color-white); }
@@ -37,14 +37,14 @@ body { background: var(--mantine-color-body); color: var(--mantine-color-text); 
 .scheme-toggle:hover { background: var(--app-sidebar-hover); color: var(--app-sidebar-text); }
 .drawer-scheme .scheme-toggle { color: var(--mantine-color-dimmed); border-color: var(--mantine-color-default-border); }
 
-.drawer-link { min-height: 44px; border-radius: var(--mantine-radius-md); }
+.drawer-link { min-height: var(--app-touch-target); border-radius: var(--mantine-radius-md); }
 .drawer-link[data-tone="ATTENTION"]:not([data-active]) { background: var(--mantine-color-yellow-light); }
 .drawer-link[data-tone="FAILED"]:not([data-active]) { background: var(--mantine-color-red-light); }
 .drawer-account { border-top: 1px solid var(--mantine-color-default-border); }
 
 .icon-button {
   display: inline-flex; align-items: center; justify-content: center;
-  min-width: 44px; min-height: 44px;
+  min-width: var(--app-touch-target); min-height: var(--app-touch-target);
   border-radius: var(--mantine-radius-md);
   color: inherit;
 }
@@ -55,7 +55,7 @@ body { background: var(--mantine-color-body); color: var(--mantine-color-text); 
 .tab-row { display: grid; grid-template-columns: repeat(4, 1fr); height: 100%; }
 .tab-item {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-  min-height: 44px;
+  min-height: var(--app-touch-target);
   font: inherit; font-size: var(--mantine-font-size-xs); font-weight: 600;
   color: var(--mantine-color-dimmed);
   background: none; border: 0; text-decoration: none; cursor: pointer;

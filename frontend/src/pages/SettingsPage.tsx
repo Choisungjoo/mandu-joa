@@ -23,17 +23,22 @@ export function SettingsPage() {
     }
     setBusy(true);
     setMessage(null);
-    const res = await apiFetch('/api/auth/password', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ currentPassword: current, newPassword: next }),
-    });
-    setBusy(false);
-    if (res.ok) {
-      setCurrent(''); setNext(''); setRepeat('');
-      setMessage({ ok: true, text: 'Password changed. You were signed out everywhere else.' });
-    } else {
-      setMessage({ ok: false, text: await errorMessage(res) });
+    try {
+      const res = await apiFetch('/api/auth/password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword: current, newPassword: next }),
+      });
+      if (res.ok) {
+        setCurrent(''); setNext(''); setRepeat('');
+        setMessage({ ok: true, text: 'Password changed. You were signed out everywhere else.' });
+      } else {
+        setMessage({ ok: false, text: await errorMessage(res) });
+      }
+    } catch (err) {
+      setMessage({ ok: false, text: `Could not reach the app: ${err instanceof Error ? err.message : String(err)}` });
+    } finally {
+      setBusy(false);
     }
   }
 

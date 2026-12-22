@@ -1,11 +1,10 @@
-import { Group, Stack, Text, Title, useMantineTheme } from '@mantine/core';
-import { useMediaQuery } from '@mantine/hooks';
+import { Group, Stack, Text, Title } from '@mantine/core';
 import type { ReactNode } from 'react';
+import { useDesktop } from './useDesktop';
 
 /** A page's title and one line on what it is for. On a phone the top bar already shows the title. */
 export function PageHeader({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
-  const theme = useMantineTheme();
-  const desktop = useMediaQuery(`(min-width: ${theme.breakpoints.sm})`, true);
+  const desktop = useDesktop();
   return (
     <Group justify="space-between" align="flex-end" mb="lg" gap="sm">
       <Stack gap={2}>

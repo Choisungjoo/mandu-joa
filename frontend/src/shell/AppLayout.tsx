@@ -1,13 +1,14 @@
 import { AppShell, Badge, Box, Drawer, Group, NavLink, Stack, Text, Title, UnstyledButton, useComputedColorScheme, useMantineColorScheme, useMantineTheme } from '@mantine/core';
-import { useDisclosure, useMediaQuery } from '@mantine/hooks';
+import { useDisclosure } from '@mantine/hooks';
 import { IconDots, IconLogout, IconMoon, IconSun } from '@tabler/icons-react';
 import { useEffect } from 'react';
 import { Link, Outlet, useLocation } from 'react-router';
-import { apiFetch, LOGIN_PATH } from '../api';
+import { apiFetch, errorMessage, LOGIN_PATH } from '../api';
 import { roleName } from '../labels';
 import { useMe } from './me';
 import { toneLabel, useNavStatus, type PageStatus } from './navStatus';
 import { PAGES, TAB_KEYS, pageAt, type PageDef } from './pages';
+import { useDesktop } from './useDesktop';
 
 // The shell of every signed-in page (ADR 0010 §4, amended 2026-12-17):
 // - desktop (768 px and wider): a sidebar with every page;
@@ -15,19 +16,26 @@ import { PAGES, TAB_KEYS, pageAt, type PageDef } from './pages';
 //   More opening a drawer with the other pages and the account.
 
 async function signOut() {
-  await apiFetch('/api/auth/logout', { method: 'POST' }, { redirectOn401: false });
+  try {
+    const res = await apiFetch('/api/auth/logout', { method: 'POST' }, { redirectOn401: false });
+    // 401: the session was already over.
+    if (!res.ok && res.status !== 401) throw new Error(await errorMessage(res));
+  } catch (e) {
+    window.alert(`You are still signed in. ${e instanceof Error ? e.message : String(e)}`);
+    return;
+  }
   window.location.assign(LOGIN_PATH);
 }
 
-function statusSection(status: PageStatus | undefined) {
+function statusSection(status: PageStatus | undefined, toneColor: Record<string, string>) {
   if (!status?.tone) return undefined;
-  const color = status.tone === 'FAILED' ? 'red' : 'yellow';
-  return <Badge color={color} variant="filled" size="sm" aria-label={`${status.count} ${toneLabel(status.tone)}`}>{status.count}</Badge>;
+  return <Badge color={toneColor[status.tone]} variant="filled" size="sm" aria-label={`${status.count} ${toneLabel(status.tone)}`}>{status.count}</Badge>;
 }
 
 function PageLinks({ pages, current, status, onNavigate, inSidebar }: {
   pages: PageDef[]; current?: PageDef; status: ReturnType<typeof useNavStatus>; onNavigate?: () => void; inSidebar?: boolean;
 }) {
+  const { toneColor } = useMantineTheme().other;
   return (
     <Stack gap={4}>
       {pages.map((p) => {
@@ -41,7 +49,7 @@ function PageLinks({ pages, current, status, onNavigate, inSidebar }: {
             label={p.label}
             description={p.later ? 'Coming later' : undefined}
             leftSection={<Icon size={20} stroke={1.6} />}
-            rightSection={statusSection(s)}
+            rightSection={statusSection(s, toneColor)}
             active={current?.key === p.key}
             onClick={onNavigate}
             className={inSidebar ? 'side-link' : 'drawer-link'}
@@ -84,8 +92,7 @@ function Account({ inSidebar }: { inSidebar?: boolean }) {
 
 export function AppLayout() {
   const theme = useMantineTheme();
-  const desktop = useMediaQuery(`(min-width: ${theme.breakpoints.sm})`, window.matchMedia(`(min-width: ${theme.breakpoints.sm})`).matches);
-  const phone = !desktop;
+  const phone = !useDesktop();
   const [moreOpen, more] = useDisclosure(false);
   const location = useLocation();
   const current = pageAt(location.pathname);

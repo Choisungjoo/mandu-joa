@@ -1,6 +1,6 @@
 import { providerName } from './labels';
 import { apiFetch } from './api';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Card } from './Card';
 import { formatDate, formatRelative } from './format';
 import type { LocationRating, Publication, ReplyFilter, Replies, ReplyRow, ReviewReplyView } from './types';
@@ -116,18 +116,19 @@ export function RepliesCard({ refreshKey, onChange, onUnsentChange }: {
   const [busy, setBusy] = useState<string | null>(null);
   const [messages, setMessages] = useState<Record<string, string>>({});
 
+  // Only the newest request fills the list: after a quick change of filter, an older answer may arrive last.
+  const newest = useRef(0);
   const reload = useCallback(async () => {
+    const request = ++newest.current;
     try {
       const res = await apiFetch(`${REPLIES_URL}?filter=${filter}`);
-      if (res.status === 404) {
-        setReplies(null);
-        return;
-      }
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      setReplies((await res.json()) as Replies);
+      if (!res.ok && res.status !== 404) throw new Error(`HTTP ${res.status}`);
+      const answer = res.ok ? ((await res.json()) as Replies) : null;
+      if (request !== newest.current) return;
+      setReplies(answer);
       setLoadError(null);
     } catch (e) {
-      setLoadError(e instanceof Error ? e.message : String(e));
+      if (request === newest.current) setLoadError(e instanceof Error ? e.message : String(e));
     }
   }, [filter]);
 

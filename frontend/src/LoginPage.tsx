@@ -17,7 +17,7 @@ export function LoginPage() {
     // Already signed in: go on. The answer also gives the browser its CSRF cookie.
     void apiFetch('/api/auth/me', {}, { redirectOn401: false }).then((res) => {
       if (res.ok) window.location.replace(next);
-    });
+    }).catch(() => { /* the app can't be reached: signing in says so */ });
   }, [next]);
 
   async function submit(e: FormEvent) {

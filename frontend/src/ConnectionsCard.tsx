@@ -27,7 +27,6 @@ function configState(c: ConfigurationRow): { label: string; tone: 'ok' | 'warn' 
   return { label: 'OK', tone: 'ok' };
 }
 
-/** Sync now and Test connection (ADR 0005). Both are recorded in audit_events. */
 const GOOGLE_START_URL = '/api/oauth/google/start';
 const ATTEMPT_TONE: Record<OAuthAttempt['status'], 'ok' | 'warn' | 'bad'> = {
   CONNECTED: 'ok', PENDING: 'warn', USED: 'warn', EXPIRED: 'warn', FAILED: 'bad',
@@ -40,11 +39,13 @@ function oauthResultMessage(): string | null {
   if (!result) return null;
   params.delete('oauth');
   const query = params.toString();
-  window.history.replaceState(null, '', window.location.pathname + (query ? `?${query}` : '') + window.location.hash);
+  // The router keeps its place in the history in this state, so it stays.
+  window.history.replaceState(window.history.state, '', window.location.pathname + (query ? `?${query}` : '') + window.location.hash);
   return result === 'connected' ? 'Google account connected. The first sync starts shortly.'
     : 'Connecting the Google account failed; see Connection attempts below.';
 }
 
+/** Accounts, syncs and their actions (ADR 0005, 0006); every action is recorded in audit_events. */
 export function ConnectionsCard({ connections, onChange }: { connections: Connections; onChange: () => Promise<void> }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(() => oauthResultMessage());
