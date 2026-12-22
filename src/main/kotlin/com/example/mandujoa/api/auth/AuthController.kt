@@ -92,6 +92,8 @@ class AuthController(
         val outcome = auth.changePassword(actor, principal, body.currentPassword, body.newPassword, requestInfo(request, actor))
         return when (outcome.status) {
             PasswordChangeOutcome.Status.CHANGED -> {
+                // A new ID for this session: a copied cookie would otherwise stay signed in along with it.
+                if (request.getSession(false) != null) request.changeSessionId()
                 signIn(outcome.principal!!, request, response)
                 ResponseEntity.noContent().build()
             }

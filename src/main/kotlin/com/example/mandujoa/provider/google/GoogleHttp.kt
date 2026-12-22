@@ -15,6 +15,9 @@ import java.time.Duration
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 /**
  * Plain HTTP and JSON for the Google adapter (ADR 0006, section 2). Maps Google's responses to
@@ -26,6 +29,7 @@ import java.time.format.DateTimeParseException
  * | 401, or `invalid_grant` on the token URL | `AUTH_EXPIRED` |
  * | 429 / `RESOURCE_EXHAUSTED`               | `RATE_LIMITED` (with `Retry-After`) |
  * | 5xx, timeouts, connection errors         | `TRANSIENT`    |
+ * | 2xx with a body that is not a JSON object | `TRANSIENT`   |
  * | 404                                      | `NOT_FOUND`    |
  * | 400, 403, other 4xx                      | `PERMANENT`    |
  */
@@ -34,6 +38,9 @@ internal class GoogleHttp(
     connectTimeout: Duration,
     private val readTimeout: Duration,
 ) {
+    /** For the whole call: the request's own timeout ends when the headers arrive, so a stalled body needs this. */
+    private val callLimit: Duration = connectTimeout.plus(readTimeout)
+
     private val client: HttpClient = HttpClient.newBuilder()
         .connectTimeout(connectTimeout)
         .followRedirects(HttpClient.Redirect.NEVER)
@@ -65,20 +72,41 @@ internal class GoogleHttp(
 
     private fun send(builder: HttpRequest.Builder, oauth: Boolean = false): JsonNode {
         val request = builder.build()
-        val response = try {
-            client.send(request, HttpResponse.BodyHandlers.ofString())
-        } catch (e: HttpTimeoutException) {
-            throw ProviderException(Category.TRANSIENT, "Google did not answer in time (${request.method()} ${path(request)})", cause = e)
-        } catch (e: IOException) {
-            throw ProviderException(Category.TRANSIENT, "Could not reach Google: ${e.message ?: e::class.simpleName}", cause = e)
+        val response = exchange(request)
+        val body = parse(response.body())
+        if (response.statusCode() in 200..299) {
+            // Never read as "no data": an empty review list would look like a successful sync.
+            return body ?: throw ProviderException(
+                Category.TRANSIENT, "Google's answer could not be read as JSON (${request.method()} ${path(request)})",
+                httpStatus = response.statusCode(),
+            )
+        }
+        val error = body ?: json.createObjectNode()
+        throw if (oauth) oauthError(response, error) else apiError(response, error)
+    }
+
+    private fun exchange(request: HttpRequest): HttpResponse<String> {
+        val call = client.sendAsync(request, HttpResponse.BodyHandlers.ofString())
+        return try {
+            call.get(callLimit.toMillis(), TimeUnit.MILLISECONDS)
+        } catch (e: TimeoutException) {
+            call.cancel(true)
+            throw timedOut(request, e)
         } catch (e: InterruptedException) {
+            call.cancel(true)
             Thread.currentThread().interrupt()
             throw ProviderException(Category.TRANSIENT, "Interrupted while calling Google", cause = e)
+        } catch (e: ExecutionException) {
+            throw when (val cause = e.cause) {
+                is HttpTimeoutException -> timedOut(request, cause)
+                is IOException -> ProviderException(Category.TRANSIENT, "Could not reach Google: ${cause.message ?: cause::class.simpleName}", cause = cause)
+                else -> cause ?: e
+            }
         }
-        val body = parse(response.body())
-        if (response.statusCode() in 200..299) return body
-        throw if (oauth) oauthError(response, body) else apiError(response, body)
     }
+
+    private fun timedOut(request: HttpRequest, cause: Exception) =
+        ProviderException(Category.TRANSIENT, "Google did not answer in time (${request.method()} ${path(request)})", cause = cause)
 
     private fun apiError(response: HttpResponse<String>, body: JsonNode): ProviderException {
         val code = response.statusCode()
@@ -113,9 +141,10 @@ internal class GoogleHttp(
         )
     }
 
-    private fun parse(text: String): JsonNode =
+    /** The body as a JSON object: empty for a blank body (DELETE, revoke), null when it is anything else. */
+    private fun parse(text: String): JsonNode? =
         if (text.isBlank()) json.createObjectNode()
-        else runCatching { json.readTree(text) }.getOrElse { json.createObjectNode() }
+        else runCatching { json.readTree(text) }.getOrNull()?.takeIf { it.isObject }
 
     private fun path(request: HttpRequest) = request.uri().path
 

@@ -6,7 +6,9 @@ import org.springframework.core.env.Environment
 import org.springframework.core.env.Profiles
 
 /**
- * Refuses to start staging or production with development-only settings (ADR 0002, section 3).
+ * Refuses to start staging or production with development-only settings (ADR 0002, section 3), and
+ * any profile it does not know: a typo such as `production` would skip every check below, and a
+ * missing switch means on.
  *
  * Runs as soon as the configuration is read, before any bean is created, so a bad
  * deployment stops before it connects to the database. Environment variables can
@@ -26,19 +28,24 @@ class ProfileSafetyCheck : ApplicationListener<ApplicationEnvironmentPreparedEve
     companion object {
         /** The dev-only database password from application-dev.properties. */
         const val DEV_PASSWORD = "noa"
+        /** The first owner's password in .env.example: public, so only dev may use it. */
+        const val EXAMPLE_OWNER_PASSWORD = "change-me-please"
 
         fun problems(env: Environment): List<String> {
             val prod = env.acceptsProfiles(Profiles.of("prod"))
             val staging = env.acceptsProfiles(Profiles.of("staging"))
             val problems = mutableListOf<String>()
 
+            if (!env.acceptsProfiles(Profiles.of("dev", "staging", "prod"))) {
+                problems += "SPRING_PROFILES_ACTIVE must be dev, staging or prod, was ${env.activeProfiles.joinToString(",")}"
+            }
             if (prod) {
                 // The screen controllers treat a missing switch as on, so this does too.
                 if (env.getProperty("app.status.enabled", Boolean::class.java, true)) {
-                    problems += "app.status.enabled must be false in prod (the status screen has no login)"
+                    problems += "app.status.enabled must be false in prod (the operator status screen is open without a login)"
                 }
                 if (env.getProperty("app.ui.enabled", Boolean::class.java, true)) {
-                    problems += "app.ui.enabled must be false in prod (the user screens have no login yet)"
+                    problems += "app.ui.enabled must be false in prod (the user screens are not released for production yet)"
                 }
                 if (env.getProperty("app.provider.mode").equals("mock", ignoreCase = true)) {
                     problems += "app.provider.mode must not be mock in prod"
@@ -60,6 +67,9 @@ class ProfileSafetyCheck : ApplicationListener<ApplicationEnvironmentPreparedEve
                 }
                 if (password == DEV_PASSWORD) {
                     problems += "the database password must not be the dev value \"$DEV_PASSWORD\""
+                }
+                if (env.getProperty("BOOTSTRAP_OWNER_PASSWORD") == EXAMPLE_OWNER_PASSWORD) {
+                    problems += "BOOTSTRAP_OWNER_PASSWORD must not be the example value from .env.example"
                 }
                 tokenKeyProblem(env.getProperty(TOKEN_KEY_ENV))?.let { problems += it }
             }

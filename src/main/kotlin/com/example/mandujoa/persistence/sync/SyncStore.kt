@@ -46,7 +46,11 @@ class SyncStore(private val jdbc: NamedParameterJdbcTemplate) {
     }
 
     /**
-     * Enabled, due configurations of active accounts and active locations whose lease is free.
+     * Enabled, due configurations of connected accounts and active locations whose lease is free.
+     * An account in `ERROR` (its last connection check failed for a temporary reason) is included:
+     * every run starts with the same check, which sets it back to `ACTIVE`. `REAUTH_REQUIRED` and
+     * `DISCONNECTED` wait for the user.
+     *
      * Within the same minute, locations run before reviews, and reviews before interactions, so an
      * interaction finds the review it belongs to when both are new.
      */
@@ -56,7 +60,7 @@ class SyncStore(private val jdbc: NamedParameterJdbcTemplate) {
         JOIN connected_accounts a ON a.id = c.connected_account_id
         LEFT JOIN business_locations l ON l.id = c.location_id
         WHERE c.enabled AND c.next_run_at <= now()
-          AND a.status = 'ACTIVE'
+          AND a.status IN ('ACTIVE', 'ERROR')
           AND (c.location_id IS NULL OR l.status = 'ACTIVE')
           AND (c.lease_owner IS NULL OR c.lease_expires_at < now())
         ORDER BY date_trunc('minute', c.next_run_at),
@@ -173,6 +177,27 @@ class SyncStore(private val jdbc: NamedParameterJdbcTemplate) {
             params("id" to configurationId, "token" to pageToken),
         )
     }
+
+    /**
+     * Ends this configuration's earlier runs that never finished (the app stopped in the middle), with
+     * a `sync_errors` row each, so none stays RUNNING for ever. Call with the lease held: no other run
+     * of the configuration is then alive.
+     */
+    fun closeInterruptedRuns(context: Context): Int = jdbc.update(
+        """
+        WITH interrupted AS (
+            UPDATE sync_runs SET status = 'FAILED', finished_at = now(), updated_at = now(), version = version + 1
+            WHERE polling_configuration_id = :config AND status = 'RUNNING'
+            RETURNING id, organization_id, connected_account_id, location_id
+        )
+        INSERT INTO sync_errors (organization_id, sync_run_id, connected_account_id, location_id, provider_code,
+                                 error_code, message, retryable)
+        SELECT organization_id, id, connected_account_id, location_id, :provider,
+               'INTERRUPTED', 'The run did not finish (the app may have restarted)', true
+        FROM interrupted
+        """.trimIndent(),
+        params("config" to context.configurationId, "provider" to context.providerCode),
+    )
 
     fun startRun(context: Context, trigger: String, cursorBefore: String?): UUID = jdbc.queryForObject(
         """
@@ -336,6 +361,22 @@ class SyncStore(private val jdbc: NamedParameterJdbcTemplate) {
         """.trimIndent(),
         params("location" to locationId, "id" to externalInteractionId),
     ) == 1
+
+    /** The database's clock, which also stamps every row. */
+    fun now(): Instant = jdbc.queryForObject("SELECT now()", params(), java.sql.Timestamp::class.java)!!.toInstant()
+
+    /**
+     * Reviews of the location whose reply was published or deleted from this app since [since] (a
+     * [now]), with the reply status that left: external review ID → `reviews.reply_status`.
+     */
+    fun repliesChangedSince(locationId: UUID, since: Instant): Map<String, String> = jdbc.query(
+        """
+        SELECT r.external_review_id, r.reply_status FROM response_publications p
+        JOIN reviews r ON r.id = p.review_id
+        WHERE r.location_id = :location AND p.status = 'SUCCEEDED' AND p.updated_at >= :since
+        """.trimIndent(),
+        params("location" to locationId, "since" to since),
+    ) { rs, _ -> rs.getString("external_review_id") to rs.getString("reply_status") }.toMap()
 
     /** One connected account, for a connection check. */
     data class Account(

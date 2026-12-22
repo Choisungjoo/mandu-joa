@@ -2,21 +2,17 @@ package com.example.mandujoa.application.oauth
 
 import com.example.mandujoa.application.credentials.CredentialRef
 import com.example.mandujoa.application.credentials.TokenService
-import com.example.mandujoa.application.sync.ConnectionsService
-import com.example.mandujoa.application.sync.DevDataSeeder
 import com.example.mandujoa.application.sync.ProviderRegistry
 import com.example.mandujoa.application.sync.RequestInfo
 import com.example.mandujoa.config.GoogleProperties
 import com.example.mandujoa.config.PollingProperties
 import com.example.mandujoa.application.auth.userEvent
-import com.example.mandujoa.persistence.audit.AuditEvent
 import com.example.mandujoa.persistence.audit.AuditEventRepository
 import com.example.mandujoa.persistence.credentials.OAuthCredentialRepository
 import com.example.mandujoa.persistence.credentials.OAuthStateRepository
 import com.example.mandujoa.persistence.credentials.OAuthStateRepository.Take
 import com.example.mandujoa.persistence.integration.ConnectedAccount
 import com.example.mandujoa.persistence.integration.ConnectedAccountRepository
-import com.example.mandujoa.persistence.organization.Organization
 import com.example.mandujoa.persistence.organization.OrganizationRepository
 import com.example.mandujoa.persistence.sync.PollingConfiguration
 import com.example.mandujoa.persistence.sync.PollingConfigurationRepository
@@ -40,7 +36,7 @@ import java.util.UUID
 /** Where `start` sends the browser, or why it cannot. */
 data class OAuthStart(val redirectUrl: String?, val error: String? = null)
 
-/** How a callback ended; the browser is sent back to the status screen with [status]. */
+/** How a callback ended; the browser is sent back to the Connections screen with [status]. */
 data class OAuthCallbackOutcome(val status: Status, val message: String, val accountsFound: Int = 0) {
     enum class Status { CONNECTED, FAILED }
 }
@@ -91,12 +87,10 @@ class OAuthConnectService(
         return Google(p, p, p)
     }
 
-    fun available(): Boolean = provider() != null
-
     fun start(request: RequestInfo): OAuthStart {
         val google = provider() ?: return OAuthStart(null, "Google Business Profile is not enabled (app.google.enabled)")
-        // The signed-in user's organization (ADR 0009); the demo organization only without one (tests).
-        val organizationId = request.actor?.organizationId ?: organization().id
+        // A new connection belongs to the signed-in user's organization (ADR 0009).
+        val organizationId = request.actor?.organizationId ?: return OAuthStart(null, "Sign in to connect an account")
         val state = randomToken()
         val verifier = randomToken()
         val id = UUID.randomUUID()
@@ -134,13 +128,14 @@ class OAuthConnectService(
         val found: List<ProviderAccount>
         try {
             tokenSet = google.tokens.exchangeCode(code, taken.codeVerifier!!, settings.redirectUri)
-        } catch (e: ProviderException) {
-            val reason = if (e.category == ProviderException.Category.AUTH_EXPIRED) "invalid_grant" else "token_exchange_failed"
+        } catch (e: RuntimeException) {
+            val expired = (e as? ProviderException)?.category == ProviderException.Category.AUTH_EXPIRED
+            val reason = if (expired) "invalid_grant" else "token_exchange_failed"
             return failed(attemptId, organizationId, reason, "Code exchange failed: ${e.message}", request)
         }
         try {
             found = discover(google.discovery, tokenSet.accessToken)
-        } catch (e: ProviderException) {
+        } catch (e: RuntimeException) {
             revokeQuietly(google.tokens, tokenSet)
             return failed(attemptId, organizationId, "discovery_failed", "Account discovery failed: ${e.message}", request)
         }
@@ -150,11 +145,13 @@ class OAuthConnectService(
         }
 
         return try {
-            val ref = tokens.store(PROVIDER, tokenSet)
-            val connected = tx.execute { upsertAccounts(organizationId, found, ref, tokenSet.scopes) }!!
-            states.finish(attemptId, "CONNECTED", null, null, found.size)
-            audit(organizationId, "oauth.connected", "oauth_state", attemptId,
-                mapOf("provider" to PROVIDER, "accounts" to found.map { it.externalAccountId }, "accountIds" to connected), request)
+            // One transaction: a grant is never stored without the accounts that use it.
+            tx.executeWithoutResult {
+                val connected = upsertAccounts(organizationId, found, tokens.store(PROVIDER, tokenSet), tokenSet.scopes)
+                states.finish(attemptId, "CONNECTED", null, null, found.size)
+                audit(organizationId, "oauth.connected", "oauth_state", attemptId,
+                    mapOf("provider" to PROVIDER, "accounts" to found.map { it.externalAccountId }, "accountIds" to connected), request)
+            }
             OAuthCallbackOutcome(OAuthCallbackOutcome.Status.CONNECTED, "Connected ${found.size} Google account(s)", found.size)
         } catch (e: RuntimeException) {
             log.warn("Storing the Google connection {} failed", attemptId, e)
@@ -192,9 +189,6 @@ class OAuthConnectService(
         else "Disconnected ${affected.size} account(s), but revoking at the provider failed: $revokeError"
         return DisconnectOutcome(DisconnectOutcome.Status.DISCONNECTED, affected.map { it.id }, message)
     }
-
-    /** Recent attempts for the Connections card. */
-    fun recentAttempts(limit: Int = 5): List<OAuthStateRepository.Attempt> = states.recent(limit)
 
     // --- Steps -------------------------------------------------------------------------------
 
@@ -266,17 +260,16 @@ class OAuthConnectService(
         return OAuthCallbackOutcome(OAuthCallbackOutcome.Status.FAILED, message)
     }
 
-    /** A callback that matches no stored attempt is still audited, under the default organization. */
+    /**
+     * A callback that matches no stored attempt is still audited. Anyone can send one, signed in or
+     * not, so it belongs to the signed-in user's organization or to none, and creates nothing.
+     */
     private fun unattributed(code: String, message: String, request: RequestInfo): OAuthCallbackOutcome {
-        audit(organization().id, "oauth.failed", null, null, mapOf("provider" to PROVIDER, "error" to code, "message" to message), request)
+        audit(request.actor?.organizationId, "oauth.failed", null, null, mapOf("provider" to PROVIDER, "error" to code, "message" to message), request)
         return OAuthCallbackOutcome(OAuthCallbackOutcome.Status.FAILED, message)
     }
 
-    private fun organization(): Organization = organizations.findBySlug(DevDataSeeder.DEMO_SLUG).orElseGet {
-        tx.execute { organizations.save(Organization("Demo organization", DevDataSeeder.DEMO_SLUG)) }!!
-    }
-
-    private fun audit(organizationId: UUID, action: String, entityType: String?, entityId: UUID?, details: Map<String, Any?>, request: RequestInfo) {
+    private fun audit(organizationId: UUID?, action: String, entityType: String?, entityId: UUID?, details: Map<String, Any?>, request: RequestInfo) {
         auditEvents.save(userEvent(organizationId, request, action, entityType, entityId,
             json.writeValueAsString(details + ("at" to Instant.now().toString()))))
     }

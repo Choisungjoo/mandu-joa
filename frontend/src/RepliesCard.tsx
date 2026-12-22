@@ -273,8 +273,7 @@ export function RepliesCard({ refreshKey, onChange, onUnsentChange }: {
       )}
       <p className="muted small">
         A reply is published when you press Publish next to its text; that press is the approval, and the text sent is
-        exactly the text in the box. Delete reply asks first. Every action is recorded in the audit log (as “anonymous (no login)” until login exists). No login yet: these screens
-        are off in production.
+        exactly the text in the box. Delete reply asks first. Every action is recorded in the audit log with your account.
       </p>
     </Card>
   );
