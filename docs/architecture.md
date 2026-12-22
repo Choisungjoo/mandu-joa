@@ -150,10 +150,11 @@ Replying to a review (ADR 0006 Stage 4, section 5, amended by ADR 0007) — the 
 ### Add a screen
 
 - Server-rendered pages: Thymeleaf templates in `src/main/resources/templates`, returned by a controller in `api/` (today `/` from `HomeController`, the Mandujoa home page, with fixed links to `/app/` and `/status/`).
-- React + TypeScript pages live in `frontend/`; Vite builds each page (`frontend/<page>/index.html`) into the jar at `/<page>/`, with shared code and styles in `/assets/`. Those names carry a hash of the content, so browsers keep them for a year (`api.ui.BuiltFilesConfig`); the pages themselves are never cached. Pages, scripts and styles are sent compressed (`server.compression.*`).
+- React + TypeScript pages live in `frontend/`; Vite builds each page (`frontend/<page>/index.html`) into the jar at `/<page>/`, with shared code and styles in `/assets/`.
 - **User screens** (`frontend/app/`, `src/UserApp.tsx`): one address per screen, today `/app/connections` (`ConnectionsCard`) and `/app/replies` (`RepliesCard`). To add one: add it to `SCREENS` in `UserApp.tsx` and its path to `UserScreensController`, which forwards every screen address to `/app/index.html`. The screens and their APIs (`/api/sync`, `/api/oauth`, `/api/replies`) follow `app.ui.enabled`; they stay after public release. `/app/login` is the sign-in page; `src/api.ts` (`apiFetch`) sends the CSRF header on every change and goes to the login page on a 401.
 - **Navigation (dev convenience):** both React pages start with `TopBar` (`src/TopBar.tsx`): Mandujoa → `/`, then fixed links to User screens and Status. A link to a screen that is switched off answers 404; the staging landing page will be built separately.
 - **Operator status screen** (`frontend/status/`, `src/StatusApp.tsx`, `/status/`, `app.status.enabled`): database, migrations, retention, sync summary, recent activity and tables. Its API is open without login (dev only); it must be removed before public release.
+- **Built files:** the names under `/assets/` carry a hash of the content, so browsers keep them for a year (`api.ui.BuiltFilesConfig`); the pages themselves are never cached. Pages, scripts and styles are sent compressed (`server.compression.*`).
 
 ### Add a test
 
