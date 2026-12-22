@@ -200,7 +200,7 @@ This revokes this app's access at ${a.providerName}, deletes the stored tokens, 
           </table>
         </div>
       )}
-      <p className="muted small">Connect, Disconnect, Sync now and Test connection are recorded in the audit log. No login yet: these screens are off in production.</p>
+      <p className="muted small">Connect, Disconnect, Sync now and Test connection are recorded in the audit log with your account.</p>
     </Card>
   );
 }
