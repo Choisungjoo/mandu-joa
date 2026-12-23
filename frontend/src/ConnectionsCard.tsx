@@ -27,8 +27,6 @@ function configState(c: ConfigurationRow): { label: string; tone: 'ok' | 'warn' 
   return { label: 'OK', tone: 'ok' };
 }
 
-/** Sync now and Test connection (ADR 0005). Both are recorded in audit_events. */
-const GOOGLE = 'GOOGLE_BUSINESS_PROFILE';
 const GOOGLE_START_URL = '/api/oauth/google/start';
 const ATTEMPT_TONE: Record<OAuthAttempt['status'], 'ok' | 'warn' | 'bad'> = {
   CONNECTED: 'ok', PENDING: 'warn', USED: 'warn', EXPIRED: 'warn', FAILED: 'bad',
@@ -41,11 +39,13 @@ function oauthResultMessage(): string | null {
   if (!result) return null;
   params.delete('oauth');
   const query = params.toString();
-  window.history.replaceState(null, '', window.location.pathname + (query ? `?${query}` : '') + window.location.hash);
+  // The router keeps its place in the history in this state, so it stays.
+  window.history.replaceState(window.history.state, '', window.location.pathname + (query ? `?${query}` : '') + window.location.hash);
   return result === 'connected' ? 'Google account connected. The first sync starts shortly.'
     : 'Connecting the Google account failed; see Connection attempts below.';
 }
 
+/** Accounts, syncs and their actions (ADR 0005, 0006); every action is recorded in audit_events. */
 export function ConnectionsCard({ connections, onChange }: { connections: Connections; onChange: () => Promise<void> }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(() => oauthResultMessage());
@@ -102,7 +102,7 @@ This revokes this app's access at ${a.providerName}, deletes the stored tokens, 
       {connections.accounts.length === 0 ? (
         <p className="muted small">No connected accounts yet.</p>
       ) : (
-        connections.accounts.map(({ account: a, configurations }) => (
+        connections.accounts.map(({ account: a, configurations, canReconnect, canDisconnect }) => (
           <div key={a.id} className="connection">
             <div className="connection-head">
               <div>
@@ -114,14 +114,14 @@ This revokes this app's access at ${a.providerName}, deletes the stored tokens, 
                 <span className="muted small" title={formatDate(a.lastCheckedAt)}>
                   checked {a.lastCheckedAt ? formatRelative(a.lastCheckedAt) : 'never'}
                 </span>
-                <button type="button" disabled={busy !== null} onClick={() => void testConnection(a.id)}>
+                <button type="button" className="button-secondary" disabled={busy !== null} onClick={() => void testConnection(a.id)}>
                   {busy === a.id ? 'Checking…' : 'Test connection'}
                 </button>
-                {a.providerCode === GOOGLE && a.status !== 'ACTIVE' && connections.googleConnectAvailable && (
+                {canReconnect && (
                   <a className="button" href={GOOGLE_START_URL}>Reconnect</a>
                 )}
-                {a.providerCode === GOOGLE && a.status !== 'DISCONNECTED' && (
-                  <button type="button" disabled={busy !== null} onClick={() => void disconnect(a)}>
+                {canDisconnect && (
+                  <button type="button" className="button-danger" disabled={busy !== null} onClick={() => void disconnect(a)}>
                     {busy === `disconnect-${a.id}` ? 'Disconnecting…' : 'Disconnect'}
                   </button>
                 )}
@@ -145,7 +145,7 @@ This revokes this app's access at ${a.providerName}, deletes the stored tokens, 
                         <td title={formatDate(c.nextRunAt)}>{formatRelative(c.nextRunAt)}</td>
                         <td>{Math.round(c.intervalSeconds / 60)} min</td>
                         <td className="num">
-                          <button type="button" disabled={busy !== null || c.running || a.status === 'DISCONNECTED'} onClick={() => void syncNow(c)}>
+                          <button type="button" className="button-secondary" disabled={busy !== null || c.running || a.status === 'DISCONNECTED'} onClick={() => void syncNow(c)}>
                             {busy === c.id ? 'Starting…' : 'Sync now'}
                           </button>
                         </td>
