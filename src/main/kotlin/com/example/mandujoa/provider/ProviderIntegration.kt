@@ -46,8 +46,8 @@ interface InteractionSource {
 }
 
 /**
- * Optional: publishes an approved reply. Not wired into the engine in Ticket 3: only a future
- * `response_publications` flow calls it, after a person approves the draft (CLAUDE.md).
+ * Optional: publishes and deletes the business's reply. The polling engine never calls it; only the
+ * reply flow (`ReplyService`) does, after a person pressed Publish or Delete (ADR 0007, CLAUDE.md).
  */
 interface ReplyPublisher {
     /** Creates or replaces the business's reply to a review. */

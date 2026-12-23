@@ -70,6 +70,7 @@ Branch `feature/app-shell`.
   - Mantine `AppShell`: dark sidebar on desktop; on phones bottom tabs (Overview, Inbox, Analytics, More) and a top bar with title and notifications only; More opens a drawer;
   - breakpoints at 768 and 1200 px; touch targets at least 44 px;
   - status tints for pages that need attention.
+- **Calm look for the frame** (added 2026-12-24): `theme.ts`, the menu, the sheet, buttons and phone tabs; Pretendard is served by the app itself (npm package `pretendard`). A dot replaces the tint. The Ticket 4 cards keep their content until Stages 3 and 4.
 - **`theme.ts`:** Mantine `createTheme` with every colour, font size, spacing and radius; components use only the theme.
 - **Pages:**
   - the Ticket 4 Connections card moves into the Connections page;
@@ -90,7 +91,7 @@ Branch `feature/inbox`.
   - provider;
   - location;
   - star rating (a set of 1–5);
-  - date range (review created or updated);
+  - date range (when the review was written);
   - Reply status;
   - Publication status.
 - **`application/inbox/InboxService.kt`:**
@@ -128,11 +129,13 @@ Branch `feature/connections-settings`.
 - **Managed locations:** `PUT /api/connections/locations/{id}/managed`.
 - **Polling interval:** `PUT /api/connections/polling/{configurationId}/interval`, refused below the provider's minimum.
 - **Sync engine:** marks reviews stored by a location's first successful review run as `from_backfill`.
-- **History and failures:** plain words first, the raw code on demand.
+- **History and failures:** plain words first, the raw code on demand. Recent checks per account, one row per stored run, with paging.
+- **Small Locations page** (moved from Stage 11 on 2026-12-24; the owner left the decision to a review): the platform locations with their last check and the managed switch. Switched-off locations stay listed; one the provider removed cannot be turned on. If the Stage grows too large it is split; the page is not left out, because the switch needs a screen.
+- **Switched off means off:** discovery must not enable an archived location's configuration again (`SyncEngine`), and a manual check of it is refused.
 
 **Stage tests:**
-- `ConnectionsServiceTest`: an archived location is skipped and leaves the views, turning it on schedules a run, the minimum interval holds, invalid values are refused, every change is audited;
-- `SyncEngineTest`: the backfill marking.
+- `ConnectionsServiceTest`: an archived location is skipped and leaves the views, turning it on schedules a run, the minimum interval holds, invalid values are refused, every change is audited, recent checks belong to one account and page;
+- `SyncEngineTest`: the backfill marking, a rediscovered archived location stays off.
 
 ### Ticket 5 Stage 5: Overview and acceptance (ADR 0012 §1, §5)
 
@@ -141,12 +144,12 @@ Branch `feature/overview`.
 - **`application/overview/OverviewService.kt`:**
   - connected providers and managed locations;
   - each location's provider figures;
-  - New (with the backfill and 7-day rules) and Unanswered;
+  - New (with the backfill and 7-day rules) and Unanswered, as lists without a number (ADR 0012 §5, amended 2026-12-23);
   - the latest reviews;
-  - connection health in plain words.
+  - connected providers, the oldest last successful check and connection health in plain words (ADR 0010, amendment 2026-12-24).
 - **API:** `GET /api/overview` (read only) and `POST /api/overview/seen`.
 - **Frontend:**
-  - counts that open the Inbox with the matching filter;
+  - links that open the Inbox with the matching filter, with a number only for this app's own records (drafts, publications);
   - a health line tinted by status;
   - recent reviews that open the Inbox item;
   - locations with provider figures;
@@ -171,6 +174,10 @@ Branch `feature/overview`.
 3. **The architecture tests** of ADRs 0009–0012, plus `SyncEngineTest`, `GoogleSyncEngineTest`, `RetentionOutcomeTest`, `PersistenceIntegrationTest`, `ArchitectureTest` and `DatabaseStatusApiTest`, because login, V11 and V12 touch them.
 4. **Milestone:** the tag `adr-0012` and a GitHub Release "Ticket 5: Part 1".
 
+## Page content and look
+
+Every page follows ADR 0010, amendment 2026-12-23 (page content and the Calm look). It also says what waits for a later Stage.
+
 ## Part 2: roadmap (inside Ticket 5)
 
 **Order (confirmed by the owner 2026-12-17):** D → A → G+H → F → E → J → K → I → C → B.
@@ -181,6 +188,8 @@ Branch `feature/overview`.
 - Roles (F) come before the demo mode (E).
 - Daily counts (C) come before trends (B).
 
+**Before Stage 6:** decide how one shop is linked across platforms (ADR 0010, amendment 2026-12-24).
+
 D, A and B each start with their own ADR, reserved as **0013**, **0014** and **0015**. The others are detailed here when Part 1 is done, and agreed before their branch starts.
 
 | Stage | Piece | Outline | ADR |
@@ -190,7 +199,7 @@ D, A and B each start with their own ADR, reserved as **0013**, **0014** and **0
 | 8 | G+H. Handling and views | interaction state new → seen → handled (replied, or "no reply needed", audited); Inbox views New, Mentions, Needs attention, Handled, All; per-item read state and Mark all read (replaces the visit window of ADR 0012 §1) | — |
 | 9 | F. Roles | the permission table per role, enforced in every service, shown as `blockedReason` | — |
 | 10 | E. Demo mode | `demo` profile: mock providers only, demo accounts per role shown on the login page, nightly reset, account changes disabled | — |
-| 11 | J. More pages | Locations (its own page: per-location detail, provider figures, managed switch), Activity log (audit events in plain words, with filters) and Settings (users and roles) | — |
+| 11 | J. More pages | Locations (completes the small page of Stage 4: provider figures, connected platforms, per-location detail, one row per shop), Activity log (audit events in plain words, with filters) and Settings (users and roles) | — |
 | 12 | K. Policy and states | `integration_providers.aggregation_allowed` (Google off, mock on, unconfirmed off) and cross-provider totals where allowed; every empty, loading and error state reviewed | — |
 | 13 | I. Comment replies | replying to comments, with threads in the detail view | — |
 | 14 | C. Daily counts | per-day counts by provider, location and type, kept past content retention only where aggregation is allowed (ADR 0008 rejected a history table of Google's figures; this stays within that) | — |

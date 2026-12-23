@@ -70,31 +70,6 @@ public class SyncRun extends BaseEntity {
 
     protected SyncRun() {}
 
-    public static SyncRun start(PollingConfiguration config, Trigger trigger, String cursorBefore) {
-        var run = new SyncRun();
-        run.organizationId = config.getOrganization().getId();
-        run.pollingConfigurationId = config.getId();
-        run.connectedAccountId = config.getConnectedAccount().getId();
-        run.locationId = config.getLocation() == null ? null : config.getLocation().getId();
-        run.resourceType = config.getResourceType();
-        run.triggerType = trigger;
-        run.cursorBefore = cursorBefore;
-        return run;
-    }
-
-    public void recordItem(boolean created) {
-        itemsFetched++;
-        if (created) itemsCreated++; else itemsUpdated++;
-    }
-
-    public void recordRemoved() { itemsRemoved++; }
-
-    public void finish(Status status, String cursorAfter, Instant at) {
-        this.status = status;
-        this.cursorAfter = cursorAfter;
-        this.finishedAt = at;
-    }
-
     public UUID getOrganizationId() { return organizationId; }
     public @Nullable UUID getPollingConfigurationId() { return pollingConfigurationId; }
     public @Nullable UUID getConnectedAccountId() { return connectedAccountId; }

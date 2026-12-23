@@ -123,7 +123,9 @@ class RepliesControllerTest(
             header { string("Cache-Control", "no-store") }
             jsonPath("$.publishMode") { value("fake-only") }
             jsonPath("$.maxReplyBytes") { value(4096) }
-            jsonPath("$.counts.unanswered") { exists() }
+            jsonPath("$.counts.inFlight") { isNumber() }
+            // Stored reviews are not counted until Google answers (ADR 0012 section 5).
+            jsonPath("$.counts.unanswered") { doesNotExist() }
             jsonPath("$.reviews[0].review.replyStatus") { value("UNANSWERED") }
             jsonPath("$.reviews[0].publishBlockedReason") { doesNotExist() }
         }

@@ -86,10 +86,6 @@ class ReplyStore(private val jdbc: NamedParameterJdbcTemplate) {
         rs.getString("status"), rs.instant("approved_at"), rs.instant("updated_at")!!,
     )
 
-    fun draft(id: UUID): Draft? =
-        jdbc.query("SELECT $draftColumns FROM response_drafts WHERE id = :id", params("id" to id)) { rs, _ -> draftRow(rs) }
-            .singleOrNull()
-
     /** The draft whose text is the review's current reply, if this app published it. */
     fun publishedDraft(reviewId: UUID): Draft? = jdbc.query(
         "SELECT $draftColumns FROM response_drafts WHERE review_id = :review AND status = 'PUBLISHED' ORDER BY updated_at DESC LIMIT 1",
@@ -362,14 +358,27 @@ class ReplyStore(private val jdbc: NamedParameterJdbcTemplate) {
         val removedAt: Instant?,
     )
 
+    /**
+     * The newest [limit] reviews that match [filter], each with its current reply and latest publication.
+     * The reviews are picked first and looked up afterwards: with thousands of reviews, looking up every
+     * reply before the limit takes seconds.
+     */
     fun replyRows(filter: Filter, limit: Int): List<ReplyRow> {
-        val where = when (filter) {
-            Filter.ALL -> "true"
-            Filter.UNANSWERED -> "r.reply_status = 'UNANSWERED'"
-            Filter.REJECTED -> "i.moderation_state = 'REJECTED' AND i.removed_at_provider_at IS NULL"
+        val newestFirst = "COALESCE(r.review_updated_at, r.review_created_at, r.first_seen_at) DESC, r.id"
+        val picked = when (filter) {
+            Filter.ALL -> "SELECT r.* FROM reviews r ORDER BY $newestFirst LIMIT :limit"
+            Filter.UNANSWERED -> "SELECT r.* FROM reviews r WHERE r.reply_status = 'UNANSWERED' ORDER BY $newestFirst LIMIT :limit"
+            // Few replies are ever rejected. Not limited here: only the current reply counts, checked below.
+            Filter.REJECTED -> """
+                SELECT r.* FROM reviews r WHERE r.id IN (
+                    SELECT x.review_id FROM interactions x
+                    WHERE x.interaction_type = 'OWNER_REPLY' AND x.moderation_state = 'REJECTED' AND x.removed_at_provider_at IS NULL)
+            """.trimIndent()
         }
+        val where = if (filter == Filter.REJECTED) "i.moderation_state = 'REJECTED' AND i.removed_at_provider_at IS NULL" else "true"
         val rows = jdbc.query(
             """
+            WITH picked AS ($picked)
             SELECT r.id, r.provider_code, p.display_name AS provider_name, l.name AS location_name,
                    l.has_voice_of_merchant, l.status AS location_status, a.status AS account_status,
                    r.reviewer_display_name, r.reviewer_is_anonymous, r.star_rating, r.comment,
@@ -378,7 +387,7 @@ class ReplyStore(private val jdbc: NamedParameterJdbcTemplate) {
                    i.removed_at_provider_at AS reply_removed_at,
                    pub.id AS pub_id,
                    EXISTS (SELECT 1 FROM response_drafts pd WHERE pd.review_id = r.id AND pd.status = 'PUBLISHED') AS published_here
-            FROM reviews r
+            FROM picked r
             JOIN business_locations l ON l.id = r.location_id
             JOIN connected_accounts a ON a.id = l.connected_account_id
             JOIN integration_providers p ON p.code = r.provider_code
@@ -394,7 +403,7 @@ class ReplyStore(private val jdbc: NamedParameterJdbcTemplate) {
                 SELECT id FROM response_publications WHERE review_id = r.id ORDER BY created_at DESC LIMIT 1
             ) pub ON true
             WHERE $where
-            ORDER BY COALESCE(r.review_updated_at, r.review_created_at, r.first_seen_at) DESC, r.id
+            ORDER BY $newestFirst
             LIMIT :limit
             """.trimIndent(),
             params("limit" to limit),
@@ -489,17 +498,17 @@ class ReplyStore(private val jdbc: NamedParameterJdbcTemplate) {
         )
     }
 
-    data class Counts(val unanswered: Int, val inFlight: Int, val failedLast7Days: Int)
+    /** This app's own publications only: stored reviews are never counted (ADR 0012 section 5). */
+    data class Counts(val inFlight: Int, val failedLast7Days: Int)
 
     fun counts(): Counts = jdbc.query(
         """
-        SELECT (SELECT count(*) FROM reviews WHERE reply_status = 'UNANSWERED') AS unanswered,
-               (SELECT count(*) FROM response_publications WHERE status IN ('QUEUED', 'IN_PROGRESS')) AS in_flight,
+        SELECT (SELECT count(*) FROM response_publications WHERE status IN ('QUEUED', 'IN_PROGRESS')) AS in_flight,
                (SELECT count(*) FROM response_publications WHERE status = 'FAILED' AND updated_at > now() - interval '7 days') AS failed
         """.trimIndent(),
         params(),
     ) { rs, _ ->
-        Counts(rs.getInt("unanswered"), rs.getInt("in_flight"), rs.getInt("failed"))
+        Counts(rs.getInt("in_flight"), rs.getInt("failed"))
     }.single()
 
     private fun ResultSet.uuid(column: String): UUID? = getObject(column, UUID::class.java)

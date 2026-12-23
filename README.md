@@ -150,7 +150,7 @@ config      usable from any layer
 | Demo data | seeded | none | none |
 | Logs | DEBUG | INFO | INFO |
 
-`ProfileSafetyCheck` runs before anything connects to the database. Staging and production refuse to start with the dev password, without a database URL or user, or (in prod) with the status screen, the user screens or the mock enabled.
+`ProfileSafetyCheck` runs before anything connects to the database. A profile other than dev, staging or prod is refused. Staging and production refuse to start with the dev password or the example owner password, without a database URL or user, or (in prod) with the status screen, the user screens or the mock enabled.
 
 ### 6. Data model
 

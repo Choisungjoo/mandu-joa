@@ -57,20 +57,6 @@ public class SyncError {
 
     protected SyncError() {}
 
-    public SyncError(SyncRun run, String providerCode, String errorCode, Integer httpStatus,
-                     String message, String detailsJson, boolean retryable) {
-        this.organizationId = run.getOrganizationId();
-        this.syncRunId = run.getId();
-        this.connectedAccountId = run.getConnectedAccountId();
-        this.locationId = run.getLocationId();
-        this.providerCode = providerCode;
-        this.errorCode = errorCode;
-        this.httpStatus = httpStatus;
-        this.message = message;
-        this.details = detailsJson;
-        this.retryable = retryable;
-    }
-
     public UUID getId() { return id; }
     public UUID getOrganizationId() { return organizationId; }
     public @Nullable UUID getSyncRunId() { return syncRunId; }

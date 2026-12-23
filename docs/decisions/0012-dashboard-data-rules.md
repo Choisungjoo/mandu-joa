@@ -35,7 +35,7 @@ ADR 0010 keeps all such rules on the server; this ADR states them.
 
 ### 2. Polling intervals
 
-- A person picks one of 5 min, 15 min, 1 h, 6 h or 24 h per account and resource.
+- A person picks one of 5 min, 15 min, 1 h, 6 h or 24 h per account (amended 2026-12-24; it was per account and resource). It applies to all of the account's configurations, and a location found later gets the same interval.
 - **Each provider has a minimum, enforced on the server:** `integration_providers.min_polling_seconds` (V12).
   - Google: 900 (15 min) until its real rate limit is known (ADR 0006 §9).
   - Mock: 60.
@@ -60,7 +60,7 @@ Inbox filtering uses two separate dimensions:
 - Turning a location **off** sets `business_locations.status = 'ARCHIVED'` and disables its polling configurations in the same transaction.
   - No new content is fetched.
   - Stored content ages out by the normal retention run. Nothing is deleted at once.
-  - The location leaves the Overview, the Inbox and the filters. Connections still lists it so it can be turned back on.
+  - The location leaves the Overview, the Inbox and the filters. Connections still lists it so it can be turned back on. (Since 2026-12-23 the switch belongs to the Locations page, ADR 0010. That page lists switched-off locations.)
 - Turning it **on** sets `ACTIVE`, enables its configurations and schedules a run now.
 - Audit: `location.managed_changed`.
 - A location the provider removed (`REMOVED_AT_PROVIDER`) cannot be turned on.
@@ -71,7 +71,16 @@ Inbox filtering uses two separate dimensions:
 - No total across locations or providers is computed yet.
   - Google's policy forbids manipulating or aggregating stored content (ADR 0006 §9), and the owner's question to Google is open (posted 2026-12-15).
   - Totals arrive with the per-provider `aggregation_allowed` value (roadmap K): Google off, mock on, unconfirmed providers off.
-- **Work-queue counts are allowed now:** New, Unanswered and Drafts. They count the owner's own work and are not statistics about the content. This reading is listed in the Google question and is revisited if Google answers otherwise.
+- **New and Unanswered are lists without a number** (amended 2026-12-23) until Google confirms in writing that counting them is allowed. Both would be counted from stored reviews. This covers the Overview, the Inbox filters and the menu.
+- **Counts of this app's own records stay:** drafts, publications in progress, failed publications.
+
+### Amendment 2026-12-23: no number for New and Unanswered
+
+- Until now §5 allowed these two counts as the owner's own work queue.
+- An unofficial answer to the owner's question (its author is not from Google) calls counting unreplied reviews from the cache "closer to aggregation". It sees no problem with Google's own figures or with metrics from the app's own publication records.
+- The owner chose the cautious reading: show the lists, not the numbers. It applies to every provider for now, because the lists mix providers.
+- "New = 0" and "New = 1" in the tests below mean the reviews in the New list; the API sends no count.
+- If Google allows the counts in writing, record the answer here and bring the numbers back.
 
 ## Architecture tests
 

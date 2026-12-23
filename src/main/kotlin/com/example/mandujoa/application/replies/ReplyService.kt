@@ -1,7 +1,6 @@
 package com.example.mandujoa.application.replies
 
 import com.example.mandujoa.application.credentials.ProviderCredentials
-import com.example.mandujoa.application.sync.ConnectionsService
 import com.example.mandujoa.application.sync.ProviderRegistry
 import com.example.mandujoa.application.sync.RequestInfo
 import com.example.mandujoa.config.RepliesProperties
@@ -230,7 +229,15 @@ class ReplyService(
             systemAudit(it.organizationId, "${prefix(it.kind)}_failed", it.id,
                 mapOf("attempt" to it.attemptCount, "errorCode" to "INTERRUPTED", "willRetry" to (it.status == QUEUED)))
         }
-        return store.duePublicationIds(retry.batchSize).count { attempt(it).status != PublishOutcome.Status.CONFLICT }
+        return store.duePublicationIds(retry.batchSize).count {
+            try {
+                attempt(it).status != PublishOutcome.Status.CONFLICT
+            } catch (e: RuntimeException) {
+                // attempt() records provider failures itself; this is for a problem outside it (e.g. the database).
+                log.error("Retrying publication {} failed", it, e)
+                false
+            }
+        }
     }
 
     /** One attempt of a queued publication: claim, check, call the provider, record the outcome. */
@@ -241,20 +248,24 @@ class ReplyService(
         }
         val publication = store.publication(publicationId)!!
         val target = store.reviewTarget(publication.reviewId)!!
-        return try {
-            val result = call(publication, target)
-            succeeded(publication, target, result)
+        val result = try {
+            call(publication, target)
         } catch (e: Refused) {
-            failed(publication, target, e.code, e.message!!, retryable = false, retryAfter = null)
+            return failed(publication, target, e.code, e.message!!, retryable = false, retryAfter = null)
         } catch (e: ProviderException) {
             if (e.category == ProviderException.Category.AUTH_EXPIRED) {
                 tx.executeWithoutResult { syncStore.updateAccountStatus(target.accountId, REAUTH_REQUIRED) }
             }
             val code = e.errorCode + (e.httpStatus?.let { " HTTP $it" } ?: "")
-            failed(publication, target, code, e.message ?: e.errorCode, e.category.retryable, e.retryAfter)
+            return failed(publication, target, code, e.message ?: e.errorCode, e.category.retryable, e.retryAfter)
         } catch (e: RuntimeException) {
             log.error("Publication {} failed unexpectedly", publicationId, e)
-            failed(publication, target, "INTERNAL", e.message ?: e::class.simpleName ?: "error", retryable = false, retryAfter = null)
+            return failed(publication, target, "INTERNAL", e.message ?: e::class.simpleName ?: "error", retryable = false, retryAfter = null)
+        }
+        return try {
+            succeeded(publication, target, result)
+        } catch (e: RuntimeException) {
+            notRecorded(publication, target, e)
         }
     }
 
@@ -306,6 +317,20 @@ class ReplyService(
             mapOf("reviewId" to publication.reviewId, "draftId" to publication.draftId, "attempt" to publication.attemptCount,
                 "externalReplyId" to result?.externalReplyId, "moderationState" to result?.moderationState))
         return PublishOutcome(PublishOutcome.Status.SUCCEEDED, store.publication(publication.id))
+    }
+
+    /**
+     * The provider did it, but the outcome could not be saved here: never a failure. The publication
+     * stays IN_PROGRESS, so [runDue] finds it as interrupted and repeats it with the same key, which
+     * changes nothing at the provider.
+     */
+    private fun notRecorded(publication: Publication, target: ReviewTarget, e: RuntimeException): PublishOutcome {
+        log.error("Publication {} reached the provider, but recording it failed", publication.id, e)
+        systemAudit(target.organizationId, "${prefix(publication.kind)}_failed", publication.id,
+            mapOf("reviewId" to publication.reviewId, "attempt" to publication.attemptCount, "errorCode" to "NOT_RECORDED",
+                "message" to (e.message ?: e::class.simpleName), "willRetry" to true))
+        val checkedAt = Instant.now().plus(props.retry.staleAfter)
+        return PublishOutcome(PublishOutcome.Status.RETRYING, publication.copy(nextAttemptAt = checkedAt), NOT_RECORDED_MESSAGE)
     }
 
     private fun failed(
@@ -386,6 +411,7 @@ class ReplyService(
         private const val REVIEW = "review"
         const val VIEWER_MESSAGE = "Viewers can't publish replies"
         private const val IN_PROGRESS_MESSAGE = "Another reply action for this review is still in progress"
+        private const val NOT_RECORDED_MESSAGE = "The provider accepted it, but saving that here failed"
         private const val ANSWERED = "ANSWERED"
         private const val UNANSWERED = "UNANSWERED"
         private const val PUBLISH = "PUBLISH"

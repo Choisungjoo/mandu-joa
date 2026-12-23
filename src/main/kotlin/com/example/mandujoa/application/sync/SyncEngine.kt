@@ -28,6 +28,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.support.TransactionTemplate
 import java.net.InetAddress
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
@@ -135,7 +136,11 @@ class SyncEngine(
     private fun run(context: Context, trigger: SyncTrigger, owner: String, progress: Progress): SyncResult {
         val cursor = tx.execute { store.cursor(context.configurationId) }!!
         progress.pageToken = cursor.pageToken
-        progress.runId = tx.execute { store.startRun(context, trigger.name, cursor.pageToken) }
+        progress.runId = tx.execute {
+            val interrupted = store.closeInterruptedRuns(context)
+            if (interrupted > 0) log.warn("Sync {}: closed {} earlier run(s) that never finished", context.configurationId, interrupted)
+            store.startRun(context, trigger.name, cursor.pageToken)
+        }
 
         val provider = registry.find(context.providerCode)
             ?: throw ProviderException(Category.PERMANENT, "No provider is active for ${context.providerCode} (check app.provider.mode)")
@@ -149,6 +154,7 @@ class SyncEngine(
 
         do {
             val pageToken = progress.pageToken
+            val askedAt = store.now()
             val page = session.call { account ->
                 when (context.resourceType) {
                     LOCATIONS -> (provider as LocationSource).listLocations(account, pageToken)
@@ -161,7 +167,10 @@ class SyncEngine(
             }
             tx.executeWithoutResult {
                 if (!store.renew(context.configurationId, owner, props.leaseSeconds)) throw LeaseLost()
-                val stored = page.items.fold(Counts()) { counts, item -> counts + store(provider, context, item, progress) }
+                // A reply published or deleted here while this page was on its way is newer than the page.
+                val changedHere = if (context.resourceType != REVIEWS) emptyMap()
+                else store.repliesChangedSince(context.locationId!!, askedAt)
+                val stored = page.items.fold(Counts()) { counts, item -> counts + store(provider, context, item, progress, changedHere) }
                 // Every reviews page carries the location's own figures; the latest one wins (ADR 0008).
                 if (context.resourceType == REVIEWS) page.reviewSummary?.let { store.saveReviewSummary(context.locationId!!, it.averageRating, it.totalReviewCount) }
                 store.savePageToken(context.configurationId, page.nextPageToken)
@@ -194,7 +203,10 @@ class SyncEngine(
         }
     }
 
-    private fun store(provider: ProviderIntegration, context: Context, item: Any, progress: Progress): Counts {
+    /** [changedHere]: replies this app changed after the page was requested; their stored state stays. */
+    private fun store(
+        provider: ProviderIntegration, context: Context, item: Any, progress: Progress, changedHere: Map<String, String>,
+    ): Counts {
         val result = when (item) {
             is ProviderLocation -> {
                 val result = upserter.upsertLocation(
@@ -223,6 +235,8 @@ class SyncEngine(
             }
             is ProviderReview -> {
                 progress.seen(item.updatedAt ?: item.createdAt)
+                val keptStatus = changedHere[item.externalReviewId]?.let(Review.ReplyStatus::valueOf)
+                val status = if (item.answered || item.ownerReply != null) Review.ReplyStatus.ANSWERED else Review.ReplyStatus.UNANSWERED
                 upserter.upsertReview(
                     ReviewData(
                         context.organizationId, context.locationId, context.providerCode,
@@ -230,10 +244,11 @@ class SyncEngine(
                         item.reviewerDisplayName, item.reviewerProfilePhotoUrl, item.reviewerAnonymous,
                         item.starRating?.toShort(), item.comment, item.languageCode,
                         item.createdAt, item.updatedAt,
-                        if (item.answered || item.ownerReply != null) Review.ReplyStatus.ANSWERED else Review.ReplyStatus.UNANSWERED,
-                        item.rawPayloadJson,
+                        keptStatus ?: status, item.rawPayloadJson,
                     ),
-                ).also { if ((provider as? ReviewSource)?.repliesEmbedded == true) storeEmbeddedReply(context, item) }
+                ).also {
+                    if (keptStatus == null && (provider as? ReviewSource)?.repliesEmbedded == true) storeEmbeddedReply(context, item)
+                }
             }
             is ProviderInteraction -> {
                 progress.seen(item.updatedAt ?: item.occurredAt)
@@ -274,7 +289,8 @@ class SyncEngine(
 
     /**
      * Records a failure: one `sync_errors` row, the run as FAILED or PARTIAL, the category's
-     * reaction, then backoff. Pages already stored stay; the saved page token resumes the next run.
+     * reaction, then backoff. Pages already stored stay; the saved page token resumes the next run,
+     * unless the provider refused it.
      */
     private fun fail(context: Context, owner: String, progress: Progress, e: Exception): SyncResult {
         val providerError = e as? ProviderException
@@ -291,6 +307,12 @@ class SyncEngine(
 
         try {
             tx.executeWithoutResult {
+                // Refused before the first page: the saved page token may have expired. Without it the next
+                // run lists from the start; with it, every later run would fail the same way.
+                if (category == Category.PERMANENT && progress.pagesStored == 0 && progress.pageToken != null) {
+                    store.savePageToken(context.configurationId, null)
+                    progress.pageToken = null
+                }
                 store.recordError(
                     context, progress.runId, errorCode, providerError?.httpStatus, message,
                     retryable = category?.retryable ?: (e !is LeaseLost),
@@ -306,7 +328,7 @@ class SyncEngine(
                     val failures = context.consecutiveFailures + 1
                     val retryAfter = providerError?.retryAfter
                     val delay = if (category == Category.RATE_LIMITED && retryAfter != null) retryAfter
-                    else backoff.delay(java.time.Duration.ofSeconds(context.intervalSeconds.toLong()), failures)
+                    else backoff.delay(Duration.ofSeconds(context.intervalSeconds.toLong()), failures)
                     store.completeFailure(context.configurationId, owner, failures, delay.toMillis() / 1000.0)
                 }
             }

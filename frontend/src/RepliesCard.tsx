@@ -1,5 +1,6 @@
+import { providerName } from './labels';
 import { apiFetch } from './api';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Card } from './Card';
 import { formatDate, formatRelative } from './format';
 import type { LocationRating, Publication, ReplyFilter, Replies, ReplyRow, ReviewReplyView } from './types';
@@ -32,14 +33,12 @@ function stars(rating: number | null): string {
   return rating == null ? 'no rating' : '★'.repeat(rating) + '☆'.repeat(5 - rating);
 }
 
-const PROVIDER_NAME: Record<string, string> = { GOOGLE_BUSINESS_PROFILE: 'Google', MOCK: 'the mock provider' };
-
 /**
  * One location's average rating and review count, exactly as its provider reports them for the
  * whole location (ADR 0008); never worked out from the reviews listed below.
  */
 function LocationRatingLine({ location: l }: { location: LocationRating }) {
-  const provider = PROVIDER_NAME[l.providerCode] ?? label(l.providerCode);
+  const provider = providerName(l.providerCode);
   const name = l.name ?? 'Unnamed location';
   if (!l.hasVoiceOfMerchant) {
     return (
@@ -117,18 +116,19 @@ export function RepliesCard({ refreshKey, onChange, onUnsentChange }: {
   const [busy, setBusy] = useState<string | null>(null);
   const [messages, setMessages] = useState<Record<string, string>>({});
 
+  // Only the newest request fills the list: after a quick change of filter, an older answer may arrive last.
+  const newest = useRef(0);
   const reload = useCallback(async () => {
+    const request = ++newest.current;
     try {
       const res = await apiFetch(`${REPLIES_URL}?filter=${filter}`);
-      if (res.status === 404) {
-        setReplies(null);
-        return;
-      }
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      setReplies((await res.json()) as Replies);
+      if (!res.ok && res.status !== 404) throw new Error(`HTTP ${res.status}`);
+      const answer = res.ok ? ((await res.json()) as Replies) : null;
+      if (request !== newest.current) return;
+      setReplies(answer);
       setLoadError(null);
     } catch (e) {
-      setLoadError(e instanceof Error ? e.message : String(e));
+      if (request === newest.current) setLoadError(e instanceof Error ? e.message : String(e));
     }
   }, [filter]);
 
@@ -202,7 +202,7 @@ export function RepliesCard({ refreshKey, onChange, onUnsentChange }: {
         <div className="connection-actions">
           <span className={`pill pill-${replies.publishMode === 'fake-only' ? 'warn' : 'bad'}`}>publishing: {replies.publishMode}</span>
           <span className="muted small">
-            {c.unanswered} unanswered · {c.inFlight} in progress ·{' '}
+            {c.inFlight} in progress ·{' '}
             <span className={c.failedLast7Days ? 'error-text' : ''}>{c.failedLast7Days} failed (7 days)</span>
           </span>
         </div>
@@ -273,8 +273,7 @@ export function RepliesCard({ refreshKey, onChange, onUnsentChange }: {
       )}
       <p className="muted small">
         A reply is published when you press Publish next to its text; that press is the approval, and the text sent is
-        exactly the text in the box. Delete reply asks first. Every action is recorded in the audit log (as “anonymous (no login)” until login exists). No login yet: these screens
-        are off in production.
+        exactly the text in the box. Delete reply asks first. Every action is recorded in the audit log with your account.
       </p>
     </Card>
   );
