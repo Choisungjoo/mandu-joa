@@ -489,17 +489,17 @@ class ReplyStore(private val jdbc: NamedParameterJdbcTemplate) {
         )
     }
 
-    data class Counts(val unanswered: Int, val inFlight: Int, val failedLast7Days: Int)
+    /** This app's own publications only: stored reviews are never counted (ADR 0012 section 5). */
+    data class Counts(val inFlight: Int, val failedLast7Days: Int)
 
     fun counts(): Counts = jdbc.query(
         """
-        SELECT (SELECT count(*) FROM reviews WHERE reply_status = 'UNANSWERED') AS unanswered,
-               (SELECT count(*) FROM response_publications WHERE status IN ('QUEUED', 'IN_PROGRESS')) AS in_flight,
+        SELECT (SELECT count(*) FROM response_publications WHERE status IN ('QUEUED', 'IN_PROGRESS')) AS in_flight,
                (SELECT count(*) FROM response_publications WHERE status = 'FAILED' AND updated_at > now() - interval '7 days') AS failed
         """.trimIndent(),
         params(),
     ) { rs, _ ->
-        Counts(rs.getInt("unanswered"), rs.getInt("in_flight"), rs.getInt("failed"))
+        Counts(rs.getInt("in_flight"), rs.getInt("failed"))
     }.single()
 
     private fun ResultSet.uuid(column: String): UUID? = getObject(column, UUID::class.java)

@@ -141,12 +141,12 @@ Branch `feature/overview`.
 - **`application/overview/OverviewService.kt`:**
   - connected providers and managed locations;
   - each location's provider figures;
-  - New (with the backfill and 7-day rules) and Unanswered;
+  - New (with the backfill and 7-day rules) and Unanswered, as lists without a number (ADR 0012 §5, amended 2026-12-23);
   - the latest reviews;
   - connection health in plain words.
 - **API:** `GET /api/overview` (read only) and `POST /api/overview/seen`.
 - **Frontend:**
-  - counts that open the Inbox with the matching filter;
+  - links that open the Inbox with the matching filter, with a number only for this app's own records (drafts, publications);
   - a health line tinted by status;
   - recent reviews that open the Inbox item;
   - locations with provider figures;

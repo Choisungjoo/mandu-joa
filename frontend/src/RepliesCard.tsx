@@ -202,7 +202,7 @@ export function RepliesCard({ refreshKey, onChange, onUnsentChange }: {
         <div className="connection-actions">
           <span className={`pill pill-${replies.publishMode === 'fake-only' ? 'warn' : 'bad'}`}>publishing: {replies.publishMode}</span>
           <span className="muted small">
-            {c.unanswered} unanswered · {c.inFlight} in progress ·{' '}
+            {c.inFlight} in progress ·{' '}
             <span className={c.failedLast7Days ? 'error-text' : ''}>{c.failedLast7Days} failed (7 days)</span>
           </span>
         </div>

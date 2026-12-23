@@ -257,7 +257,7 @@ export interface Replies {
   publishMode: string;
   publishRefusals: Record<string, string>;
   maxReplyBytes: number;
-  counts: { unanswered: number; inFlight: number; failedLast7Days: number };
+  counts: { inFlight: number; failedLast7Days: number };
   reviews: ReviewReplyView[];
   recentPublications: PublicationRow[];
 }

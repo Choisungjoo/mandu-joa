@@ -112,7 +112,7 @@ The owner chose the visual reference and the responsive rules before Stage 2. Th
 **3. Phone layout (§4).**
 - The bottom tabs stay: Overview, Inbox, Analytics, More. **More** opens a drawer with the other pages, like the template's menu.
 - The top bar on a phone shows only the page title and notifications.
-- **Overview on a phone:** the top shows only three large numbers, "needs reply N", "new N" and "failed N". Stat cards sit in a 2×2 grid.
+- **Overview on a phone:** the top shows only three large numbers, "needs reply N", "new N" and "failed N". (Since 2026-12-23 "needs reply" and "new" are lists without a number, ADR 0012 §5.) Stat cards sit in a 2×2 grid.
 - **Inbox on a phone:** the table becomes a list of cards. An item opens a full-screen detail.
 - **Touch:** targets are at least 44 px. The reply box and the Publish button stay visible above the keyboard. The publish confirmation (ADR 0011) is a bottom sheet on a phone and a dialog on a desktop.
 - **Desktop:** the sidebar, and wide tables.
