@@ -5,7 +5,7 @@ import java.time.Instant
 /**
  * Optional capability: the provider's OAuth 2.0 token endpoint (ADR 0006, section 3). These are
  * HTTP calls, so they live with the provider; storing and encrypting tokens is the application's
- * job (`TokenService`). Implemented by the Google provider in step 2.
+ * job (`TokenService`). Implemented by the Google provider.
  */
 interface OAuthTokenSource {
     /** Exchanges an authorization code (with its PKCE verifier) for tokens. */

@@ -2,7 +2,6 @@ package com.example.mandujoa.application.replies
 
 import com.example.mandujoa.PostgresTestConfiguration
 import com.example.mandujoa.application.auth.NO_ACTOR
-import com.example.mandujoa.application.sync.ConnectionsService
 import com.example.mandujoa.application.sync.RequestInfo
 import com.example.mandujoa.application.sync.SyncEngine
 import com.example.mandujoa.application.sync.SyncResult
@@ -103,8 +102,9 @@ class ReplyServiceTest(
 
     private fun audits(vararg entityIds: UUID): List<Map<String, Any?>> = jdbc.queryForList(
         """
+        -- Two events may share a timestamp (the clock moves in steps of milliseconds); ctid keeps the order they were written in.
         SELECT action, actor_type, actor_label, ip_address, changes::text AS changes FROM audit_events
-        WHERE entity_id IN (${entityIds.joinToString(", ") { "?" }}) ORDER BY occurred_at, action
+        WHERE entity_id IN (${entityIds.joinToString(", ") { "?" }}) ORDER BY occurred_at, ctid
         """.trimIndent(),
         *entityIds,
     )

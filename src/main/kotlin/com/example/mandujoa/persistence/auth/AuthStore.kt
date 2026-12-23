@@ -79,11 +79,14 @@ class AuthStore(private val jdbc: NamedParameterJdbcTemplate) {
 
     // --- Throttling ---------------------------------------------------------------------------
 
-    fun recordAttempt(email: String?, ipAddress: String?, outcome: String, at: Instant) {
-        jdbc.update(
-            "INSERT INTO login_attempts (email, ip_address, outcome, attempted_at) VALUES (:email, :ip, :outcome, :at)",
-            params("email" to email?.lowercase(), "ip" to ipAddress, "outcome" to outcome, "at" to at),
-        )
+    /** Stores a sign-in attempt and returns its ID, for [setAttemptOutcome]. */
+    fun recordAttempt(email: String?, ipAddress: String?, outcome: String, at: Instant): UUID = jdbc.queryForObject(
+        "INSERT INTO login_attempts (email, ip_address, outcome, attempted_at) VALUES (:email, :ip, :outcome, :at) RETURNING id",
+        params("email" to email?.lowercase(), "ip" to ipAddress, "outcome" to outcome, "at" to at), UUID::class.java,
+    )!!
+
+    fun setAttemptOutcome(id: UUID, outcome: String) {
+        jdbc.update("UPDATE login_attempts SET outcome = :outcome WHERE id = :id", params("id" to id, "outcome" to outcome))
     }
 
     /** Failed attempts for [email] within [window], counted after its last successful sign-in. */

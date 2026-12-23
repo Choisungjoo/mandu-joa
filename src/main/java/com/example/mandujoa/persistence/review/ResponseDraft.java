@@ -69,17 +69,6 @@ public class ResponseDraft extends BaseEntity {
         this.createdBy = createdBy;
     }
 
-    public void approve(AppUser approver, Instant at) {
-        this.status = Status.APPROVED;
-        this.approvedBy = approver;
-        this.approvedAt = at;
-    }
-
-    public void reject(String reason) {
-        this.status = Status.REJECTED;
-        this.rejectionReason = reason;
-    }
-
     public Organization getOrganization() { return organization; }
     public Review getReview() { return review; }
     public String getBody() { return body; }

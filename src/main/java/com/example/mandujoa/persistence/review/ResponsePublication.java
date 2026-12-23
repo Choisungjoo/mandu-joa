@@ -88,28 +88,6 @@ public class ResponsePublication extends BaseEntity {
         this.nextAttemptAt = Instant.now();
     }
 
-    public void markInProgress() {
-        this.status = Status.IN_PROGRESS;
-        this.attemptCount++;
-    }
-
-    public void markSucceeded(String externalReplyId, Instant at) {
-        this.status = Status.SUCCEEDED;
-        this.externalReplyId = externalReplyId;
-        this.publishedAt = at;
-        this.nextAttemptAt = null;
-        this.lastErrorCode = null;
-        this.lastErrorMessage = null;
-    }
-
-    /** Records a failure; pass a retry time to requeue, or {@code null} to give up. */
-    public void markFailed(String errorCode, String message, Instant retryAt) {
-        this.lastErrorCode = errorCode;
-        this.lastErrorMessage = message;
-        this.nextAttemptAt = retryAt;
-        this.status = retryAt == null ? Status.FAILED : Status.QUEUED;
-    }
-
     public Organization getOrganization() { return organization; }
     public ResponseDraft getDraft() { return draft; }
     public Review getReview() { return review; }

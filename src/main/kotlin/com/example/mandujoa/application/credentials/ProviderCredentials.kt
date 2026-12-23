@@ -11,7 +11,7 @@ import java.util.UUID
 
 /**
  * Builds the [AccountContext] for a provider call and handles OAuth expiry the same way for the
- * polling engine, the connection check and (later) publishing (ADR 0006, section 3):
+ * polling engine, the connection check and publishing (ADR 0006, section 3):
  *
  * - before a call, an OAuth token that expires within 5 minutes is refreshed under the row lock;
  * - when a call still fails with `AUTH_EXPIRED`, the token is refreshed once and the call retried

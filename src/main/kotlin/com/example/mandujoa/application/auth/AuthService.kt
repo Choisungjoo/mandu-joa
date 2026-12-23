@@ -44,10 +44,13 @@ class AuthService(
         val ip = request.ipAddress
         val user = if (typed.isEmpty()) null else store.userByEmail(typed)
 
-        val emailLocked = typed.isNotEmpty() && store.recentEmailFailures(typed, WINDOW, now) >= EMAIL_LIMIT
-        val ipLocked = ip != null && store.recentIpFailures(ip, WINDOW, now) >= IP_LIMIT
+        // Stored as failed before the password is checked and counted with the rest, so attempts sent
+        // at the same moment see each other: at most EMAIL_LIMIT of them get as far as the password.
+        val attempt = store.recordAttempt(typed.ifEmpty { null }, ip, FAILED, now)
+        val emailLocked = typed.isNotEmpty() && store.recentEmailFailures(typed, WINDOW, now) > EMAIL_LIMIT
+        val ipLocked = ip != null && store.recentIpFailures(ip, WINDOW, now) > IP_LIMIT
         if (emailLocked || ipLocked) {
-            store.recordAttempt(typed.ifEmpty { null }, ip, LOCKED, now)
+            store.setAttemptOutcome(attempt, LOCKED)
             audit(user?.organizationId, null, typed, "auth.login_locked",
                 mapOf("email" to typed, "lockedBy" to if (emailLocked) "email" else "ip"), request)
             return LoginOutcome(LoginOutcome.Status.LOCKED)
@@ -63,14 +66,13 @@ class AuthService(
             else -> null
         }
         if (reason != null) {
-            store.recordAttempt(typed.ifEmpty { null }, ip, FAILED, now)
             // The email typed, never the password (ADR 0009 §5).
             audit(user?.organizationId, user?.userId, typed, "auth.login_failed", mapOf("email" to typed, "reason" to reason), request)
             return LoginOutcome(LoginOutcome.Status.FAILED)
         }
         user!!
         tx.executeWithoutResult {
-            store.recordAttempt(typed, ip, SUCCEEDED, now)
+            store.setAttemptOutcome(attempt, SUCCEEDED)
             store.markSignedIn(user.userId, now)
         }
         val actor = actorOf(user)!!
@@ -103,7 +105,10 @@ class AuthService(
             audit(actor.organizationId, actor.userId, actor.email, "auth.password_change_failed", mapOf("reason" to "wrong_password"), request)
             return PasswordChangeOutcome(PasswordChangeOutcome.Status.WRONG_PASSWORD, "The current password is not right")
         }
-        passwordProblem(new)?.let { return PasswordChangeOutcome(PasswordChangeOutcome.Status.INVALID, it) }
+        passwordProblem(new)?.let {
+            audit(actor.organizationId, actor.userId, actor.email, "auth.password_change_failed", mapOf("reason" to "new_password_refused"), request)
+            return PasswordChangeOutcome(PasswordChangeOutcome.Status.INVALID, it)
+        }
         val version = store.changePassword(actor.userId, encoder.encode(new!!))
         audit(actor.organizationId, actor.userId, actor.email, "auth.password_changed", mapOf("otherSessionsEnded" to true), request)
         return PasswordChangeOutcome(PasswordChangeOutcome.Status.CHANGED, principal = principal.copy(credentialsVersion = version))

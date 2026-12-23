@@ -15,8 +15,8 @@ import org.springframework.web.bind.annotation.ResponseBody;
  * the JSON API it reads. Turn both off with {@code app.status.enabled=false}. The user
  * screens at {@code /app/} are separate ({@code UserScreensController}).
  *
- * <p>There is no authentication in this app yet, so anyone who can reach it can
- * read this. Put it behind auth before exposing the app publicly.
+ * <p>It is open without a login ({@code SecurityConfig.STATUS_API}), so anyone who can
+ * reach it can read this. Dev only; prod refuses to start with it on.
  */
 // TODO(before public release): remove the DB status screen (/status, /api/status/database,
 // frontend/status/ and frontend/src/StatusApp.tsx). The user screens in frontend/ stay.

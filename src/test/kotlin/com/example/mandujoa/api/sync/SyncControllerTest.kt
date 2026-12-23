@@ -2,7 +2,6 @@ package com.example.mandujoa.api.sync
 
 import com.example.mandujoa.PostgresTestConfiguration
 import com.example.mandujoa.SignedInTestConfiguration
-import com.example.mandujoa.application.sync.ConnectionsService
 import com.example.mandujoa.application.sync.SyncEngine
 import com.example.mandujoa.application.sync.SyncTrigger
 import com.example.mandujoa.persistence.integration.ConnectedAccount

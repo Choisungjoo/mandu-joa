@@ -139,6 +139,7 @@ class ConnectionsService(
                 } catch (e: TaskRejectedException) {
                     log.warn("Manual sync {} could not be queued", configurationId, e)
                     engine.abandon(claimed)
+                    audit(claimed.organizationId, "sync.manual_requested", "polling_configuration", configurationId, "busy", request)
                     ManualSyncOutcome(ManualSyncOutcome.Status.BUSY, configurationId)
                 }
             },
