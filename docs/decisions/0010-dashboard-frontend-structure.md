@@ -124,3 +124,57 @@ The owner chose the visual reference and the responsive rules before Stage 2. Th
 **5. Mobile app.**
 - Ticket 5 stays a responsive web app.
 - A PWA (home-screen icon, full screen) is a possible follow-up, not decided. A native app is out of scope.
+
+### 2026-12-23: page content and the Calm look (owner's decision)
+
+The owner chose what each page shows and how it looks, on a clickable sample with made-up data. Where this differs from §3, §4 or the amendment of 2026-12-17, this one counts. The app does not have this design yet.
+
+**1. Rules for every page.**
+- At most four blocks on a first screen.
+- One accent colour. Other colours are only for ratings and status.
+- Quiet when all is well: problems appear only when there are any.
+- On a phone the blocks stack in order of importance.
+
+**2. What each page shows.**
+
+| Page | Content |
+|---|---|
+| Overview | three reviews to answer first (failed replies, then low ratings, then the newest), the rating of each store, three new reviews, problems only if any, one very small chart |
+| Inbox | the list, the thread with nested replies, the reply box, the store's rating in one line; no charts |
+| Analytics | a one-line summary, the trend, by platform and by store, the replies we published; nothing computed from Google reviews |
+| Locations | the ratings per platform, the connected platforms, the managed switch |
+| Connections | accounts to reconnect first, state and last check, how often to check; error codes folded |
+| Activity log | who did what and when, in plain words, with filters; automatic checks hidden by default, problems always shown |
+| Settings | people and roles, the own account, the display mode |
+
+- **The small chart on the Overview** gives only the gist in one sentence, for example "More low ratings than usual, mostly in Seongsu", and leads to Analytics. It has no axis, legend or numbers, and leaves Google out (ADR 0012 §5).
+- **Overview on a phone:** store ratings, answer first, the small chart, new reviews. This replaces the three large numbers and the 2×2 grid.
+
+**3. Frame.**
+- The menu stays: a sidebar on a desktop, bottom tabs and More on a phone.
+- On Overview, Inbox and Analytics the stores' ratings are tabs at the top, and the page follows the chosen store. The other four pages have no store tabs.
+- A menu item shows a dot instead of a tint or a count: accent for "something to answer", yellow for "needs attention", red for "failed".
+
+**4. The Calm look.**
+- Soft blue-grey ground, one light sheet with large corners, no boxes inside boxes. No pure white.
+- Font: Pretendard.
+- Light, dark, or the same as the device. The switch sits above the account, and in Settings.
+- Main colours, to go into `theme.ts`:
+
+| Token | Light | Dark |
+|---|---|---|
+| ground | `#e5ebf6` to `#d5deec` | `#0f1526` to `#080c17` |
+| sheet | `#fafbfe` | `#161e2f` |
+| field | `#edf1f8` | `#202a3e` |
+| line | `#dfe5ef` | `#29344a` |
+| text, second text | `#141a29`, `#4a566d` | `#eef2fb`, `#aeb9ce` |
+| accent | `#3b4fdb` | `#8a9aff` |
+| rating 4 and up, 3 to 3.9, below 3 | `#3346cd`, `#17713b`, `#cf1f2b` | `#aab6ff`, `#6fd99a`, `#ff8088` |
+| warning, failure | `#e67700`, `#cf1f2b` | `#ffa02e`, `#ff8088` |
+
+**5. What waits for a later Stage.**
+- The small chart needs statistics, which Part 1 does not compute. It arrives with the analytics (plan 0009, piece B). Until then the Overview leaves its place out.
+- The managed switch belongs to Locations, but that page comes after Connections (plan 0009, Stage 11 and Stage 4). Where the switch sits in between is agreed before Stage 4.
+
+**6. Not chosen.**
+- Two other looks on the same layout: Bold (indigo ground) and Pop (a colour per store). The owner chose Calm, which uses the least colour.

@@ -60,7 +60,7 @@ Inbox filtering uses two separate dimensions:
 - Turning a location **off** sets `business_locations.status = 'ARCHIVED'` and disables its polling configurations in the same transaction.
   - No new content is fetched.
   - Stored content ages out by the normal retention run. Nothing is deleted at once.
-  - The location leaves the Overview, the Inbox and the filters. Connections still lists it so it can be turned back on.
+  - The location leaves the Overview, the Inbox and the filters. Connections still lists it so it can be turned back on. (Since 2026-12-23 the switch belongs to the Locations page, ADR 0010.)
 - Turning it **on** sets `ACTIVE`, enables its configurations and schedules a run now.
 - Audit: `location.managed_changed`.
 - A location the provider removed (`REMOVED_AT_PROVIDER`) cannot be turned on.

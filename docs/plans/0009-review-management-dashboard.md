@@ -171,6 +171,10 @@ Branch `feature/overview`.
 3. **The architecture tests** of ADRs 0009–0012, plus `SyncEngineTest`, `GoogleSyncEngineTest`, `RetentionOutcomeTest`, `PersistenceIntegrationTest`, `ArchitectureTest` and `DatabaseStatusApiTest`, because login, V11 and V12 touch them.
 4. **Milestone:** the tag `adr-0012` and a GitHub Release "Ticket 5: Part 1".
 
+## Page content and look
+
+Every page follows ADR 0010, amendment 2026-12-23 (page content and the Calm look). It also says what waits for a later Stage.
+
 ## Part 2: roadmap (inside Ticket 5)
 
 **Order (confirmed by the owner 2026-12-17):** D → A → G+H → F → E → J → K → I → C → B.
