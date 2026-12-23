@@ -131,11 +131,10 @@ Branch `feature/connections-settings`.
 - **History and failures:** plain words first, the raw code on demand. Recent checks per account, one row per stored run, with paging.
 - **Small Locations page** (moved from Stage 11 on 2026-12-24; the owner left the decision to a review): the platform locations with their last check and the managed switch. Switched-off locations stay listed; one the provider removed cannot be turned on. If the Stage grows too large it is split; the page is not left out, because the switch needs a screen.
 - **Switched off means off:** discovery must not enable an archived location's configuration again (`SyncEngine`), and a manual check of it is refused.
-- **An account in `ERROR` is still polled,** so one failed manual check does not stop the automatic ones (unless fixed earlier).
 
 **Stage tests:**
 - `ConnectionsServiceTest`: an archived location is skipped and leaves the views, turning it on schedules a run, the minimum interval holds, invalid values are refused, every change is audited, recent checks belong to one account and page;
-- `SyncEngineTest`: the backfill marking, a rediscovered archived location stays off, a scheduled check recovers an account after a failed manual one.
+- `SyncEngineTest`: the backfill marking, a rediscovered archived location stays off.
 
 ### Ticket 5 Stage 5: Overview and acceptance (ADR 0012 §1, §5)
 
