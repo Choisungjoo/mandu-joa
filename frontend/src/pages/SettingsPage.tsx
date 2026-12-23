@@ -1,4 +1,4 @@
-import { Alert, Button, Card, PasswordInput, Stack, Text, Title } from '@mantine/core';
+import { Alert, Button, PasswordInput, Stack, Text, Title } from '@mantine/core';
 import { useState, type FormEvent } from 'react';
 import { apiFetch, errorMessage } from '../api';
 import { roleName } from '../labels';
@@ -45,13 +45,13 @@ export function SettingsPage() {
   return (
     <>
       <PageHeader title="Settings" description="Your account. Team members and display options come later." />
-      <Stack maw={480} gap="lg">
-        <Card withBorder padding="lg">
+      <Stack maw={480} gap="xl">
+        <section>
           <Title order={2} size="h4" mb="xs">Account</Title>
           <Text>{me.displayName ?? me.email}</Text>
           <Text c="dimmed" size="sm">{me.email} · {roleName(me.role)} · {me.organizationName}</Text>
-        </Card>
-        <Card withBorder padding="lg" component="form" onSubmit={changePassword}>
+        </section>
+        <form onSubmit={changePassword}>
           <Title order={2} size="h4" mb="md">Change password</Title>
           <Stack gap="sm">
             <PasswordInput label="Current password" autoComplete="current-password" required value={current}
@@ -63,7 +63,7 @@ export function SettingsPage() {
             {message && <Alert color={message.ok ? 'green' : 'red'} role="status">{message.text}</Alert>}
             <Button type="submit" loading={busy}>Change password</Button>
           </Stack>
-        </Card>
+        </form>
       </Stack>
     </>
   );

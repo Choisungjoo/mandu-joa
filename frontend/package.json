@@ -12,6 +12,7 @@
     "@mantine/core": "9.9.1",
     "@mantine/hooks": "9.9.1",
     "@tabler/icons-react": "3.59.0",
+    "pretendard": "1.3.9",
     "react": "19.2.9",
     "react-dom": "19.2.9",
     "react-router": "8.5.5"

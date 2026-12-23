@@ -1,4 +1,4 @@
-import { Card, Text } from '@mantine/core';
+import { Text } from '@mantine/core';
 import { PageHeader } from '../shell/PageHeader';
 import type { PageDef } from '../shell/pages';
 
@@ -7,10 +7,8 @@ export function LaterPage({ page }: { page: PageDef }) {
   return (
     <>
       <PageHeader title={page.label} />
-      <Card withBorder padding="lg">
-        <Text fw={600} mb={4}>Coming later in Ticket 5</Text>
-        <Text c="dimmed">{page.later}</Text>
-      </Card>
+      <Text fw={600} mb={4}>Coming later in Ticket 5</Text>
+      <Text c="dimmed">{page.later}</Text>
     </>
   );
 }

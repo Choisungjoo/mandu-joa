@@ -1,46 +1,93 @@
-/* The shell's own rules (ADR 0010 §4). Values come from the Mantine theme (theme.ts) only. */
+/* The shell's own rules (ADR 0010 §4 and the Calm look). Values come from theme.ts only. */
 
-/* Page and sidebar colours follow the light or dark scheme (--app-* come from theme.ts). */
-body { background: var(--mantine-color-body); color: var(--mantine-color-text); }
 [data-mantine-color-scheme="dark"] { color-scheme: dark; }
-
-.sidebar {
-  background: var(--app-sidebar);
-  color: var(--app-sidebar-text);
-  border-right: 1px solid var(--app-sidebar-line);
+body {
+  background: linear-gradient(180deg, var(--mantine-color-body), var(--app-ground-end)) fixed;
+  color: var(--mantine-color-text);
+  letter-spacing: -.006em;
 }
-.sidebar .brand { color: var(--app-sidebar-strong); letter-spacing: .02em; }
-.side-link {
-  color: var(--app-sidebar-text);
+h1, h2, h3 { letter-spacing: -.02em; }
+
+/* Fields: a soft fill instead of a border. */
+body .mantine-Input-wrapper[data-variant="default"]:not([data-error]) { --input-bg: var(--app-field); --input-bd: transparent; }
+/* Mantine sets a button's colours on the element, so these name the properties themselves. */
+body .mantine-Button-root[data-variant="outline"] { color: var(--app-accent-text); border: 1.5px solid color-mix(in srgb, var(--app-accent-text) 42%, transparent); }
+body .mantine-Button-root[data-variant="outline"]:hover { background: var(--app-accent-soft); }
+body .mantine-Button-root:not([data-variant="outline"]) { color: var(--app-on-accent); }
+
+/* ---------- the sheet: every page sits on it ---------- */
+.sheet { background: var(--app-surface); }
+@media (min-width: 48em) {
+  .sheet-frame { padding: var(--app-gutter) var(--app-gutter) var(--app-gutter) 0; }
+  .sheet {
+    height: calc(100dvh - 2 * var(--app-gutter));
+    overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--app-border) transparent;
+    padding: 28px 32px;
+    border-radius: var(--mantine-radius-xl);
+    box-shadow: var(--app-shadow);
+  }
+}
+@media (max-width: 47.99em) {
+  .sheet {
+    min-height: calc(100dvh - var(--app-header));
+    padding: 20px 18px calc(var(--app-tab-bar) + 36px + env(safe-area-inset-bottom));
+    border-radius: var(--mantine-radius-xl) var(--mantine-radius-xl) 0 0;
+  }
+}
+
+/* ---------- the menu, straight on the ground ---------- */
+.sidebar { padding: 20px var(--app-gutter) var(--app-gutter); background: transparent; border: 0; color: var(--app-on-ground); }
+.brand { display: flex; align-items: center; gap: 11px; padding: 0 6px 20px; color: var(--app-on-ground-strong); font-size: var(--mantine-font-size-xl); font-weight: 760; letter-spacing: -.035em; }
+.brand i {
+  display: grid; place-items: center; flex: none; width: 38px; height: 38px;
+  border-radius: var(--mantine-radius-md); background: var(--app-nav-on); color: var(--app-nav-on-text);
+  font-style: normal; font-weight: 800;
+}
+.page-link {
+  display: flex; align-items: center; gap: 12px;
+  min-height: 46px; padding: 4px 12px;
   border-radius: var(--mantine-radius-md);
-  min-height: var(--app-touch-target);
+  font-size: var(--mantine-font-size-sm); font-weight: 600; line-height: 1.3;
+  color: inherit; text-decoration: none;
+  transition: background .15s, color .15s;
 }
-.side-link:hover { background: var(--app-sidebar-hover); }
-.side-link[data-active] { background: var(--mantine-color-blue-filled); color: var(--mantine-color-white); }
-.side-link .mantine-NavLink-description { color: var(--app-sidebar-dimmed); }
-.side-link[data-active] .mantine-NavLink-description { color: inherit; opacity: .8; }
-.side-link[data-tone="ATTENTION"]:not([data-active]) { background: var(--mantine-color-yellow-light); color: var(--mantine-color-yellow-light-color); }
-.side-link[data-tone="FAILED"]:not([data-active]) { background: var(--mantine-color-red-light); color: var(--mantine-color-red-light-color); }
-.side-account { border-top: 1px solid var(--app-sidebar-line); padding-top: var(--mantine-spacing-md); color: var(--app-sidebar-strong); }
-.side-account .account-sub { color: var(--app-sidebar-dimmed); }
-.sidebar .icon-button:hover { background: var(--app-sidebar-hover); }
+.page-link svg { flex: none; }
+.page-link small { display: block; font-size: var(--mantine-font-size-xs); font-weight: 500; }
+.page-link .dot { margin-left: auto; }
+.sidebar .page-link[data-group] { margin-top: 16px; }
+.sidebar .page-link:hover { background: var(--app-ground-hover); color: var(--app-on-ground-strong); }
+.page-link[data-active], .sidebar .page-link[data-active]:hover { background: var(--app-nav-on); color: var(--app-nav-on-text); font-weight: 700; }
+.drawer-links .page-link { min-height: 50px; }
+.drawer-links .page-link small { color: var(--mantine-color-dimmed); }
+.drawer-links .page-link:hover { background: var(--app-field); }
+.drawer-links .page-link[data-active] { background: var(--app-accent-soft); color: var(--app-accent-text); }
 
-/* The small light/dark switch above the account. */
-.scheme-toggle {
-  display: inline-flex; align-items: center; gap: 6px;
-  min-height: 32px; padding: 0 10px;
-  border-radius: var(--mantine-radius-xl);
-  font-size: var(--mantine-font-size-xs); font-weight: 600;
-  color: var(--app-sidebar-dimmed);
-  border: 1px solid var(--app-sidebar-line);
+/* A page that needs the person: a dot, never a tint or a count. */
+.dot { display: block; flex: none; width: 10px; height: 10px; border-radius: 50%; }
+.dot[data-tone="ATTENTION"] { background: var(--app-warn); }
+.dot[data-tone="FAILED"] { background: var(--app-bad); }
+
+/* The light/dark switch above the account. */
+.scheme-switch {
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  min-height: var(--app-touch-target); padding: 0 12px;
+  border-radius: var(--mantine-radius-md);
+  font-size: var(--mantine-font-size-sm); font-weight: 600; color: inherit; white-space: nowrap;
 }
-.scheme-toggle:hover { background: var(--app-sidebar-hover); color: var(--app-sidebar-text); }
-.drawer-scheme .scheme-toggle { color: var(--mantine-color-dimmed); border-color: var(--mantine-color-default-border); }
+.sidebar .scheme-switch:hover { background: var(--app-ground-hover); color: var(--app-on-ground-strong); }
+.scheme-switch i { position: relative; flex: none; margin-left: auto; width: 40px; height: 24px; border-radius: 12px; background: color-mix(in srgb, currentColor 60%, transparent); transition: background .2s; }
+.scheme-switch i::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--app-surface); transition: transform .2s; }
+.scheme-switch[aria-checked="true"] i { background: var(--mantine-primary-color-filled); }
+.scheme-switch[aria-checked="true"] i::after { transform: translateX(16px); }
 
-.drawer-link { min-height: var(--app-touch-target); border-radius: var(--mantine-radius-md); }
-.drawer-link[data-tone="ATTENTION"]:not([data-active]) { background: var(--mantine-color-yellow-light); }
-.drawer-link[data-tone="FAILED"]:not([data-active]) { background: var(--mantine-color-red-light); }
-.drawer-account { border-top: 1px solid var(--mantine-color-default-border); }
+.account { display: flex; align-items: center; gap: 10px; padding-left: 6px; }
+.account .avatar { display: grid; place-items: center; flex: none; width: 38px; height: 38px; border-radius: 50%; background: var(--app-chip); color: var(--app-text-2); font-weight: 700; }
+.account .who { flex: 1; min-width: 0; font-size: var(--mantine-font-size-sm); line-height: 1.3; }
+.account .who > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar .account .who b { color: var(--app-on-ground-strong); }
+.account b { font-weight: 650; }
+.account small { font-size: var(--mantine-font-size-xs); }
+.drawer-foot { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--app-border); display: grid; gap: 8px; }
 
 .icon-button {
   display: inline-flex; align-items: center; justify-content: center;
@@ -48,71 +95,101 @@ body { background: var(--mantine-color-body); color: var(--mantine-color-text); 
   border-radius: var(--mantine-radius-md);
   color: inherit;
 }
-.icon-button:hover { background: var(--mantine-color-gray-light-hover); }
+.icon-button:hover { background: var(--app-ground-hover); }
 
-/* Phone: bottom tabs above the home indicator. */
-.tab-bar { padding-bottom: env(safe-area-inset-bottom); }
-.tab-row { display: grid; grid-template-columns: repeat(4, 1fr); height: 100%; }
+/* 768 to 1199 px: a narrow menu with the icons above the names. */
+@media (min-width: 48em) and (max-width: 74.99em) {
+  .sidebar { padding-inline: 6px; }
+  .sidebar .brand { justify-content: center; padding: 0 0 12px; }
+  .sidebar .brand span, .sidebar .page-link small, .sidebar .account .who, .sidebar .scheme-switch svg { display: none; }
+  .sidebar .page-link { position: relative; flex-direction: column; justify-content: center; gap: 3px; min-height: 58px; padding: 6px 2px; font-size: var(--mantine-font-size-xs); text-align: center; }
+  .sidebar .page-link .dot { position: absolute; top: 7px; right: 22px; margin: 0; }
+  .sidebar .scheme-switch { flex-direction: column-reverse; justify-content: center; gap: 4px; min-height: 62px; padding: 0; font-size: var(--mantine-font-size-xs); }
+  .sidebar .scheme-switch i { margin: 0; }
+  .sidebar .account { flex-direction: column; gap: 4px; padding: 0; }
+  .sheet { padding: 24px; }
+}
+
+/* ---------- phone: the title on the ground, floating tabs ---------- */
+.phone-header { background: var(--mantine-color-body); border: 0; }
+.tab-bar { background: transparent; border: 0; pointer-events: none; }
+.tab-row {
+  pointer-events: auto;
+  position: absolute; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom));
+  height: var(--app-tab-bar); padding: 0 6px;
+  display: grid; grid-template-columns: repeat(4, 1fr);
+  border-radius: var(--mantine-radius-xl);
+  background: var(--app-bar); color: var(--app-on-ground);
+  -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5);
+  box-shadow: 0 14px 34px -12px rgba(10, 14, 40, .45);
+}
 .tab-item {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-  min-height: var(--app-touch-target);
+  min-height: var(--app-touch-target); padding: 0;
   font: inherit; font-size: var(--mantine-font-size-xs); font-weight: 600;
-  color: var(--mantine-color-dimmed);
-  background: none; border: 0; text-decoration: none; cursor: pointer;
-  position: relative;
+  color: inherit; background: none; border: 0; border-radius: var(--mantine-radius-lg); text-decoration: none; cursor: pointer;
 }
-.tab-item[data-active] { color: var(--mantine-color-blue-filled); }
-.tab-item[data-tone]::after {
-  content: ''; position: absolute; top: 8px; left: calc(50% + 10px);
-  width: 8px; height: 8px; border-radius: 50%;
-}
-.tab-item[data-tone="ATTENTION"]::after { background: var(--mantine-color-yellow-filled); }
-.tab-item[data-tone="FAILED"]::after { background: var(--mantine-color-red-filled); }
-.tab-item:focus-visible { outline: 2px solid var(--mantine-color-blue-filled); outline-offset: -4px; }
+.tab-item .pip { position: relative; display: grid; place-items: center; width: 56px; height: 31px; border-radius: 999px; }
+.tab-item[data-active] .pip { background: var(--app-bar-on); color: var(--app-nav-on-text); }
+.tab-item .dot { position: absolute; top: 2px; right: 10px; }
 
-.login-page { background: var(--mantine-color-body); }
+.page-link:focus-visible, .scheme-switch:focus-visible, .icon-button:focus-visible, .tab-item:focus-visible { outline: 3px solid var(--app-accent-text); outline-offset: -3px; }
 
-/* Header and tab bar on a phone: a step lighter than the page. */
-.phone-header, .tab-bar { background: var(--app-surface); border-color: var(--app-border); }
+/* ---------- sign-in ---------- */
+.login-card { background: var(--app-surface); border-radius: var(--mantine-radius-xl); box-shadow: var(--app-shadow); }
+.login-card .brand { padding: 0; }
+.login-card .brand i { background: var(--app-accent-soft); color: var(--app-accent-text); }
 
-/* Ticket 4's cards inside the new pages: no page frame of their own, and its colours follow the scheme. */
+/* Ticket 4's cards inside the new pages: straight on the sheet, in the look's colours. */
 .legacy {
-  --bg: var(--mantine-color-body);
-  --card: var(--app-surface);
+  --bg: var(--app-field);
+  --card: transparent;
   --border: var(--app-border);
   --text: var(--mantine-color-text);
   --muted: var(--mantine-color-dimmed);
-  --accent: var(--mantine-color-blue-filled);
-  --ok: var(--mantine-color-green-light-color);
-  --ok-bg: var(--mantine-color-green-light);
-  --warn: var(--mantine-color-yellow-light-color);
-  --warn-bg: var(--mantine-color-yellow-light);
-  --bad: var(--mantine-color-red-light-color);
-  --bad-bg: var(--mantine-color-red-light);
-  --idle: var(--mantine-color-gray-light);
+  --accent: var(--app-accent-text);
+  --ok: var(--app-ok);
+  --ok-bg: transparent;
+  --warn: var(--app-warn-text);
+  --warn-bg: transparent;
+  --bad: var(--app-bad);
+  --bad-bg: transparent;
+  --idle: var(--app-field);
   color: var(--text);
 }
-.legacy .card { box-shadow: none; }
-/* Buttons sized like Mantine's sm buttons, in the theme's colours: filled for the main action,
-   light blue for routine ones, light red for disconnecting or deleting. */
+/* The page's own title already says it. */
+.legacy .card > h2 { display: none; }
+.legacy .replies-head { margin-bottom: 16px; }
+.legacy .card { padding: 0; border: 0; border-radius: 0; box-shadow: none; }
+/* Buttons: filled for the main action, an outline for the others, red for disconnecting or deleting. */
 .legacy button, .legacy a.button {
-  font-size: var(--mantine-font-size-sm);
-  font-weight: 600;
-  line-height: 1.4;
-  padding: 5px 12px;
-  border-radius: var(--mantine-radius-md);
-  border: 1px solid transparent;
-  background: var(--mantine-color-blue-filled);
-  color: var(--mantine-color-white);
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 40px; padding: 7px 16px;
+  font-size: var(--mantine-font-size-sm); font-weight: 650; line-height: 1.4;
+  border: 1.5px solid transparent; border-radius: var(--mantine-radius-md);
+  background: var(--mantine-primary-color-filled); color: var(--app-on-accent);
   transition: background-color .12s;
 }
-.legacy button:not(:disabled):hover, .legacy a.button:hover { background: var(--mantine-color-blue-filled-hover); }
-.legacy .button-secondary { background: var(--mantine-color-blue-light); color: var(--mantine-color-blue-light-color); }
-.legacy .button-secondary:not(:disabled):hover { background: var(--mantine-color-blue-light-hover); }
-.legacy .button-danger { background: var(--mantine-color-red-light); color: var(--mantine-color-red-light-color); border-color: transparent; }
-.legacy .button-danger:not(:disabled):hover { background: var(--mantine-color-red-light-hover); }
-.legacy .button-small { padding: 2px 10px; font-size: var(--mantine-font-size-xs); }
-.legacy textarea, .legacy input, .legacy select { background: var(--mantine-color-body); color: var(--text); border-color: var(--border); }
+.legacy button:not(:disabled):hover, .legacy a.button:hover { background: var(--mantine-primary-color-filled-hover); }
+.legacy .button-secondary { background: transparent; color: var(--app-accent-text); border-color: color-mix(in srgb, var(--app-accent-text) 42%, transparent); }
+.legacy .button-secondary:not(:disabled):hover { background: var(--app-accent-soft); }
+.legacy .button-danger { background: transparent; color: var(--app-bad); border-color: color-mix(in srgb, var(--app-bad) 50%, transparent); }
+.legacy .button-danger:not(:disabled):hover { background: color-mix(in srgb, var(--app-bad) 9%, transparent); }
+.legacy .button-small { min-height: 32px; padding: 3px 12px; }
+/* One choice out of several: a segmented control. */
+.legacy .filters { gap: 0; padding: 3px; border-radius: var(--mantine-radius-md); background: var(--app-field); }
+.legacy .filters button { min-height: 36px; padding: 0 14px; border: 0; border-radius: 9px; }
+.legacy .filters .button-secondary { color: var(--app-text-2); }
+/* A state: a coloured dot and its word. */
+.legacy .pill { display: inline-flex; align-items: center; gap: 6px; padding: 0; background: none; font-size: var(--mantine-font-size-sm); font-weight: 640; color: var(--app-text-2); }
+.legacy .pill::before { content: ''; flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.legacy .pill-ok::before { background: var(--app-ok); }
+.legacy .pill-warn { color: var(--app-warn-text); }
+.legacy .pill-warn::before { background: var(--app-warn); }
+.legacy .pill-bad { color: var(--app-bad); }
+.legacy th { font-size: var(--mantine-font-size-xs); }
+.legacy .stars { color: var(--app-star); }
+.legacy textarea, .legacy input, .legacy select { background: var(--app-field); color: var(--text); border-color: transparent; border-radius: var(--mantine-radius-md); }
+@media (max-width: 47.99em) { .legacy button, .legacy a.button, .legacy .filters button { min-height: var(--app-touch-target); } }
 
-/* Cards (Mantine Paper) sit a step lighter than the page in both schemes. */
-.mantine-Paper-root { background: var(--app-surface); }
+@media (prefers-reduced-motion: reduce) { .page-link, .scheme-switch i, .scheme-switch i::after, .legacy button, .legacy a.button { transition: none; } }

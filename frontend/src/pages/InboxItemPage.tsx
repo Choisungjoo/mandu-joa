@@ -1,4 +1,4 @@
-import { Anchor, Card, Text } from '@mantine/core';
+import { Anchor, Text } from '@mantine/core';
 import { Link, useParams } from 'react-router';
 import { PageHeader } from '../shell/PageHeader';
 
@@ -9,10 +9,8 @@ export function InboxItemPage() {
   return (
     <>
       <PageHeader title="Inbox item" />
-      <Card withBorder padding="lg">
-        <Text c="dimmed">This item ({id}) opens here once the Inbox is built.</Text>
-        <Anchor component={Link} to="/app/inbox" mt="sm" display="inline-block">Back to the Inbox</Anchor>
-      </Card>
+      <Text c="dimmed">This item ({id}) opens here once the Inbox is built.</Text>
+      <Anchor component={Link} to="/app/inbox" mt="sm" display="inline-block">Back to the Inbox</Anchor>
     </>
   );
 }

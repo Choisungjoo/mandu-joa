@@ -1,4 +1,4 @@
-import { Alert, Button, Center, Paper, PasswordInput, Stack, Text, TextInput, Title } from '@mantine/core';
+import { Alert, Button, Center, Paper, PasswordInput, Stack, TextInput, Title } from '@mantine/core';
 import { useEffect, useState, type FormEvent } from 'react';
 import { apiFetch, errorMessage, safeNext } from './api';
 
@@ -44,10 +44,10 @@ export function LoginPage() {
   }
 
   return (
-    <Center mih="100vh" p="md" className="login-page">
-      <Paper component="form" onSubmit={submit} withBorder shadow="sm" p="xl" w="100%" maw={400} aria-labelledby="login-title">
+    <Center mih="100vh" p="md">
+      <Paper component="form" onSubmit={submit} className="login-card" p="xl" w="100%" maw={400} aria-labelledby="login-title">
         <Stack gap="md">
-          <Text c="blue" fw={800}>Mandujoa</Text>
+          <div className="brand"><i aria-hidden="true">M</i><span>Mandujoa</span></div>
           <Title id="login-title" order={1} size="h2">Sign in</Title>
           <TextInput label="Email" type="email" autoComplete="username" required autoFocus value={email}
                      onChange={(e) => setEmail(e.currentTarget.value)} />

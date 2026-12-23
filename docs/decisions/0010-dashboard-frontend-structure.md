@@ -127,7 +127,7 @@ The owner chose the visual reference and the responsive rules before Stage 2. Th
 
 ### 2026-12-23: page content and the Calm look (owner's decision)
 
-The owner chose what each page shows and how it looks, on a clickable sample with made-up data. Where this differs from §3, §4 or the amendment of 2026-12-17, this one counts. The app does not have this design yet.
+The owner chose what each page shows and how it looks, on a clickable sample with made-up data. Where this differs from §3, §4 or the amendment of 2026-12-17, this one counts. Since 2026-12-24 the app's frame has the look (menu, sheet, colours, font, buttons, phone tabs); each page follows in its own Stage.
 
 **1. Rules for every page.**
 - At most four blocks on a first screen.

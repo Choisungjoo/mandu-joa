@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { apiFetch } from '../api';
 import type { PageKey } from './pages';
 
-// Which pages need the user (ADR 0010 §4): decided on the server (/api/app/nav), shown as a tint.
+// Which pages need the user (ADR 0010 §4): decided on the server (/api/app/nav), shown as a dot.
 
 export type Tone = 'ATTENTION' | 'FAILED';
 export type PageStatus = { tone: Tone | null; count: number };

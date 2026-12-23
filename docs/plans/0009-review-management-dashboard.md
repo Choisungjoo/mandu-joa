@@ -70,6 +70,7 @@ Branch `feature/app-shell`.
   - Mantine `AppShell`: dark sidebar on desktop; on phones bottom tabs (Overview, Inbox, Analytics, More) and a top bar with title and notifications only; More opens a drawer;
   - breakpoints at 768 and 1200 px; touch targets at least 44 px;
   - status tints for pages that need attention.
+- **Calm look for the frame** (added 2026-12-24): `theme.ts`, the menu, the sheet, buttons and phone tabs; Pretendard is served by the app itself (npm package `pretendard`). A dot replaces the tint. The Ticket 4 cards keep their content until Stages 3 and 4.
 - **`theme.ts`:** Mantine `createTheme` with every colour, font size, spacing and radius; components use only the theme.
 - **Pages:**
   - the Ticket 4 Connections card moves into the Connections page;

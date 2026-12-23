@@ -14,6 +14,8 @@ export interface PageDef {
   label: string;
   icon: Icon;
   later?: string;
+  /** Starts the second group of the menu. */
+  startsGroup?: boolean;
 }
 
 export const PAGES: PageDef[] = [
@@ -23,7 +25,7 @@ export const PAGES: PageDef[] = [
     later: 'Charts of reviews and interactions over time, per location and platform.' },
   { key: 'locations', path: '/app/locations', label: 'Locations', icon: IconBuildingStore,
     later: 'Each location with its rating and review count from the provider, and whether it is managed here.' },
-  { key: 'connections', path: '/app/connections', label: 'Connections', icon: IconPlugConnected },
+  { key: 'connections', path: '/app/connections', label: 'Connections', icon: IconPlugConnected, startsGroup: true },
   { key: 'activity', path: '/app/activity', label: 'Activity log', icon: IconActivity,
     later: 'Who did what and when, in plain words, with filters.' },
   { key: 'settings', path: '/app/settings', label: 'Settings', icon: IconSettings },

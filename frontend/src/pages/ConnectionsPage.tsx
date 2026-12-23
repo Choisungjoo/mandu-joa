@@ -43,7 +43,7 @@ export function ConnectionsPage() {
         actions={(
           <Group gap="sm">
             <Switch label="Auto-refresh" checked={autoRefresh} onChange={(e) => setAutoRefresh(e.currentTarget.checked)} />
-            <Button variant="light" onClick={() => void load()} loading={refreshing}>Refresh</Button>
+            <Button variant="outline" onClick={() => void load()} loading={refreshing}>Refresh</Button>
           </Group>
         )}
       />
