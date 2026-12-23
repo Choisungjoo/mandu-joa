@@ -174,7 +174,34 @@ The owner chose what each page shows and how it looks, on a clickable sample wit
 
 **5. What waits for a later Stage.**
 - The small chart needs statistics, which Part 1 does not compute. It arrives with the analytics (plan 0009, piece B). Until then the Overview leaves its place out.
-- The managed switch belongs to Locations, but that page comes after Connections (plan 0009, Stage 11 and Stage 4). Where the switch sits in between is agreed before Stage 4.
+- The managed switch belongs to Locations. Stage 4 builds a small Locations page for it (amendment of 2026-12-24).
 
 **6. Not chosen.**
 - Two other looks on the same layout: Bold (indigo ground) and Pop (a colour per store). The owner chose Calm, which uses the least colour.
+
+### 2026-12-24: the minimum list checked against the design (decided by review, at the owner's request)
+
+The owner named the minimum the dashboard must meet: the ticket's Overview, Review Inbox and Integration Settings lists. The design of 2026-12-23 fell short in a few places. A requirements, a design and an engineering review agreed on these additions. Simplicity never removes an item of the minimum list.
+
+**1. Overview.**
+- **Connections and last check, in one line** that opens Connections:
+  - all well: the platform icons and "4 platforms connected. Last checked 4 min ago", as the last line;
+  - a sign-in ended: "Reconnect Facebook. Last checked 2 h ago", under "Answer these first" in the warning colour;
+  - checks failing: "Naver could not be checked. Last checked 2 h ago"; several: "2 platforms need attention"; none yet: "Connect your first platform".
+- **The time is the oldest last successful check** among the enabled syncs of managed locations, so one silent platform cannot hide behind the others. A problem line uses that platform's own time.
+- **Every platform's rating:** a store's tab keeps the large Google rating and adds a small line for another platform, "Naver 4.5 (2,310)". Each is shown as the platform sends it; nothing is added up (ADR 0012 §5).
+- The list of new reviews is titled "New" and follows ADR 0012 §1 (since the last visit).
+
+**2. Inbox.**
+- **Filter** button beside the platform choice, a dialog on a desktop and a bottom sheet on a phone: Rating (1 to 5, several), Date written (any time, today, last 7 days, last 30 days, chosen dates), Reply (any, not answered, answered). Active filters are chips that can be removed. A reply the platform did not accept counts as not answered.
+- **Publication status is a tag, not a filter on screen:** Publishing, Not sent, Not accepted, Published. "Published" stays on a reply this app sent; a reply written elsewhere shows "Answered". The API keeps the Publication filter of ADR 0012 §3.
+
+**3. Connections.**
+- "Problems this week" stays open. Below it, folded, "Recent checks": one row per stored run with its time, store and result, five at a time. Runs of several stores are not merged, because the stored runs do not say which belong together.
+- "Choose stores" leads to Locations. Disconnect asks for confirmation.
+
+**4. Locations.**
+- Shows the oldest check too, or the platform that has a problem.
+- Built in two steps: a small page in Stage 4 (list and managed switch), the rest in Stage 11.
+
+**5. Still to decide, before Stage 6.** How one shop is linked across platforms. Today each platform's location is its own row, so two ratings on one store tab, or one row per shop on Locations, needs that link. Until then each platform location stands on its own.

@@ -90,7 +90,7 @@ Branch `feature/inbox`.
   - provider;
   - location;
   - star rating (a set of 1–5);
-  - date range (review created or updated);
+  - date range (when the review was written);
   - Reply status;
   - Publication status.
 - **`application/inbox/InboxService.kt`:**
@@ -128,11 +128,14 @@ Branch `feature/connections-settings`.
 - **Managed locations:** `PUT /api/connections/locations/{id}/managed`.
 - **Polling interval:** `PUT /api/connections/polling/{configurationId}/interval`, refused below the provider's minimum.
 - **Sync engine:** marks reviews stored by a location's first successful review run as `from_backfill`.
-- **History and failures:** plain words first, the raw code on demand.
+- **History and failures:** plain words first, the raw code on demand. Recent checks per account, one row per stored run, with paging.
+- **Small Locations page** (moved from Stage 11 on 2026-12-24; the owner left the decision to a review): the platform locations with their last check and the managed switch. Switched-off locations stay listed; one the provider removed cannot be turned on. If the Stage grows too large it is split; the page is not left out, because the switch needs a screen.
+- **Switched off means off:** discovery must not enable an archived location's configuration again (`SyncEngine`), and a manual check of it is refused.
+- **An account in `ERROR` is still polled,** so one failed manual check does not stop the automatic ones (unless fixed earlier).
 
 **Stage tests:**
-- `ConnectionsServiceTest`: an archived location is skipped and leaves the views, turning it on schedules a run, the minimum interval holds, invalid values are refused, every change is audited;
-- `SyncEngineTest`: the backfill marking.
+- `ConnectionsServiceTest`: an archived location is skipped and leaves the views, turning it on schedules a run, the minimum interval holds, invalid values are refused, every change is audited, recent checks belong to one account and page;
+- `SyncEngineTest`: the backfill marking, a rediscovered archived location stays off, a scheduled check recovers an account after a failed manual one.
 
 ### Ticket 5 Stage 5: Overview and acceptance (ADR 0012 §1, §5)
 
@@ -143,7 +146,7 @@ Branch `feature/overview`.
   - each location's provider figures;
   - New (with the backfill and 7-day rules) and Unanswered, as lists without a number (ADR 0012 §5, amended 2026-12-23);
   - the latest reviews;
-  - connection health in plain words.
+  - connected providers, the oldest last successful check and connection health in plain words (ADR 0010, amendment 2026-12-24).
 - **API:** `GET /api/overview` (read only) and `POST /api/overview/seen`.
 - **Frontend:**
   - links that open the Inbox with the matching filter, with a number only for this app's own records (drafts, publications);
@@ -185,6 +188,8 @@ Every page follows ADR 0010, amendment 2026-12-23 (page content and the Calm loo
 - Roles (F) come before the demo mode (E).
 - Daily counts (C) come before trends (B).
 
+**Before Stage 6:** decide how one shop is linked across platforms (ADR 0010, amendment 2026-12-24).
+
 D, A and B each start with their own ADR, reserved as **0013**, **0014** and **0015**. The others are detailed here when Part 1 is done, and agreed before their branch starts.
 
 | Stage | Piece | Outline | ADR |
@@ -194,7 +199,7 @@ D, A and B each start with their own ADR, reserved as **0013**, **0014** and **0
 | 8 | G+H. Handling and views | interaction state new → seen → handled (replied, or "no reply needed", audited); Inbox views New, Mentions, Needs attention, Handled, All; per-item read state and Mark all read (replaces the visit window of ADR 0012 §1) | — |
 | 9 | F. Roles | the permission table per role, enforced in every service, shown as `blockedReason` | — |
 | 10 | E. Demo mode | `demo` profile: mock providers only, demo accounts per role shown on the login page, nightly reset, account changes disabled | — |
-| 11 | J. More pages | Locations (its own page: per-location detail, provider figures, managed switch), Activity log (audit events in plain words, with filters) and Settings (users and roles) | — |
+| 11 | J. More pages | Locations (completes the small page of Stage 4: provider figures, connected platforms, per-location detail, one row per shop), Activity log (audit events in plain words, with filters) and Settings (users and roles) | — |
 | 12 | K. Policy and states | `integration_providers.aggregation_allowed` (Google off, mock on, unconfirmed off) and cross-provider totals where allowed; every empty, loading and error state reviewed | — |
 | 13 | I. Comment replies | replying to comments, with threads in the detail view | — |
 | 14 | C. Daily counts | per-day counts by provider, location and type, kept past content retention only where aggregation is allowed (ADR 0008 rejected a history table of Google's figures; this stays within that) | — |

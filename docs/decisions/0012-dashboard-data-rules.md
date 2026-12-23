@@ -35,7 +35,7 @@ ADR 0010 keeps all such rules on the server; this ADR states them.
 
 ### 2. Polling intervals
 
-- A person picks one of 5 min, 15 min, 1 h, 6 h or 24 h per account and resource.
+- A person picks one of 5 min, 15 min, 1 h, 6 h or 24 h per account (amended 2026-12-24; it was per account and resource). It applies to all of the account's configurations, and a location found later gets the same interval.
 - **Each provider has a minimum, enforced on the server:** `integration_providers.min_polling_seconds` (V12).
   - Google: 900 (15 min) until its real rate limit is known (ADR 0006 §9).
   - Mock: 60.
@@ -60,7 +60,7 @@ Inbox filtering uses two separate dimensions:
 - Turning a location **off** sets `business_locations.status = 'ARCHIVED'` and disables its polling configurations in the same transaction.
   - No new content is fetched.
   - Stored content ages out by the normal retention run. Nothing is deleted at once.
-  - The location leaves the Overview, the Inbox and the filters. Connections still lists it so it can be turned back on. (Since 2026-12-23 the switch belongs to the Locations page, ADR 0010.)
+  - The location leaves the Overview, the Inbox and the filters. Connections still lists it so it can be turned back on. (Since 2026-12-23 the switch belongs to the Locations page, ADR 0010. That page lists switched-off locations.)
 - Turning it **on** sets `ACTIVE`, enables its configurations and schedules a run now.
 - Audit: `location.managed_changed`.
 - A location the provider removed (`REMOVED_AT_PROVIDER`) cannot be turned on.
