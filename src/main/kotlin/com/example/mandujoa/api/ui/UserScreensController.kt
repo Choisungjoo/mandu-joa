@@ -1,6 +1,10 @@
 package com.example.mandujoa.api.ui
 
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
+import org.springframework.http.CacheControl
+import org.springframework.http.HttpHeaders
+import org.springframework.http.HttpStatus
+import org.springframework.http.ResponseEntity
 import org.springframework.stereotype.Controller
 import org.springframework.web.bind.annotation.GetMapping
 
@@ -10,7 +14,7 @@ import org.springframework.web.bind.annotation.GetMapping
  *
  * Every `/app/...` address that is not a built file (no dot in its last part) loads the same page,
  * and the app's router picks the page, so a deep link such as `/app/inbox/<id>` works after a reload.
- * An unknown address gets the app's own "Page not found".
+ * An unknown address gets the app's own "Page not found". The bare address `/` leads to the app.
  *
  * The screens and their APIs share the switch `app.ui.enabled`: on in dev, off by default in
  * staging, refused in prod by ProfileSafetyCheck. A missing switch means on, so every profile file
@@ -21,6 +25,10 @@ import org.springframework.web.bind.annotation.GetMapping
 @ConditionalOnProperty(prefix = "app.ui", name = ["enabled"], havingValue = "true", matchIfMissing = true)
 class UserScreensController {
 
+    @GetMapping("/")
+    fun root(): ResponseEntity<Void> =
+        ResponseEntity.status(HttpStatus.FOUND).header(HttpHeaders.LOCATION, HOME).cacheControl(CacheControl.noStore()).build()
+
     @GetMapping(
         "/app", "/app/",
         "/app/{a:[^.]+}",
@@ -30,6 +38,7 @@ class UserScreensController {
     fun screen(): String = "forward:/app/index.html"
 
     companion object {
+        const val HOME = "/app/"
         const val LOGIN = "/app/login"
         const val CONNECTIONS = "/app/connections"
         /** Ticket 4's Replies screen; the app sends it on to the Inbox. */
