@@ -24,7 +24,7 @@ class UserScreensDisabledTest(@Autowired private val mvc: MockMvc) {
 
     @Test
     fun `the user screens do not exist when they are off, page files included`() {
-        for (path in listOf("/app", "/app/", "/app/connections", "/app/replies", "/app/index.html")) {
+        for (path in listOf("/", "/app", "/app/", "/app/connections", "/app/replies", "/app/index.html")) {
             mvc.get(path).andExpect { status { isNotFound() } }
         }
         // Spellings the static file handler would still resolve to /app/index.html. Spring Security's

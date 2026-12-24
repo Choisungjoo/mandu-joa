@@ -34,10 +34,12 @@ class UserScreensTest(@Autowired private val mvc: MockMvc) {
     }
 
     @Test
-    fun `the home page carries the product name`() {
+    fun `the bare address leads to the app`() {
         mvc.get("/").andExpect {
-            status { isOk() }
-            content { string(org.hamcrest.Matchers.containsString("<h1>Mandujoa</h1>")) }
+            status { isFound() }
+            header { string("Location", "/app/") }
+            // Never kept by the browser, so the address can lead elsewhere later.
+            header { string("Cache-Control", "no-store") }
         }
     }
 }
