@@ -83,6 +83,23 @@ Branch `feature/app-shell`.
 - the frontend build;
 - screenshots at 375, 768 and 1280 px in the PR (from Stage 2 on, every PR).
 
+### The five pages, brought forward (added 2026-12-24)
+
+Branch `feature/calm-pages`. The owner asked for the five pages in the chosen design at once, instead of one page per Stage. They use the data and the endpoints that exist today, so Stages 3 to 5 keep their server work.
+
+**Built here:**
+- **Overview:** the store tabs, what to answer first, the latest reviews, one line on the connections. No chart.
+- **Inbox:** the list, the conversation, the filter dialog, and the confirmation before publishing (ADR 0011 §5).
+- **Connections:** the state of each account, this week's problems with the raw code folded, the recent checks, Check now, Test the sign-in, Reconnect and Disconnect.
+- **Locations:** each store's rating as its platform sends it.
+- **Settings:** the own account, the password, light or dark.
+- **Server:** the state of each review and account, the problems filter and list, and the Inbox dot in the menu.
+
+**Still open, in the Stage that had it:**
+- **Stage 3:** drafts with autosave, `/api/inbox`, filters and paging on the server. Until then the filters cover the newest reviews only, and the page says so.
+- **Stage 4:** the managed switch, the polling interval, paging of the recent checks.
+- **Stage 5:** "New" since the last visit, `/api/overview`. Until then the Overview's second list is titled "Latest".
+
 ### Ticket 5 Stage 3: Inbox (ADR 0011, ADR 0012 §3)
 
 Branch `feature/inbox`.

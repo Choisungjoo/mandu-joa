@@ -159,18 +159,22 @@ The owner chose what each page shows and how it looks, on a clickable sample wit
 - Soft blue-grey ground, one light sheet with large corners, no boxes inside boxes. No pure white.
 - Font: Pretendard.
 - Light, dark, or the same as the device. The switch sits above the account, and in Settings.
-- Main colours, to go into `theme.ts`:
+- Main colours, as in `theme.ts` (values and meanings settled by the owner on 2026-12-24, after the colour roles of Material Design):
 
-| Token | Light | Dark |
-|---|---|---|
-| ground | `#e5ebf6` to `#d5deec` | `#0f1526` to `#080c17` |
-| sheet | `#fafbfe` | `#161e2f` |
-| field | `#edf1f8` | `#202a3e` |
-| line | `#dfe5ef` | `#29344a` |
-| text, second text | `#141a29`, `#4a566d` | `#eef2fb`, `#aeb9ce` |
-| accent | `#3b4fdb` | `#8a9aff` |
-| rating 4 and up, 3 to 3.9, below 3 | `#3346cd`, `#17713b`, `#cf1f2b` | `#aab6ff`, `#6fd99a`, `#ff8088` |
-| warning, failure | `#e67700`, `#cf1f2b` | `#ffa02e`, `#ff8088` |
+| Token | Light | Dark | Means |
+|---|---|---|---|
+| ground | `#e2e8f7` to `#dce3f1` | `#0b111c` to `#040b18` | |
+| sheet | `#f9fbff` | `#141b2b` | |
+| field | `#edf1fa` | `#212838` | |
+| line | `#d7ddec` | `#3a404c` | |
+| text, second text | `#141b2b`, `#484e5a` | `#e4e8f1`, `#bbc1cf` | |
+| accent (blue) | `#3049d3` | `#b4bdfe` | something to do or to press |
+| failure (red) | `#c61025` | `#ffa498` | a problem, or a rating below 3 |
+| warning (amber) | `#d97716` | `#ffa860` | needs attention |
+| star (yellow) | `#fbb616` | `#fbb616` | only the stars |
+| connected (green) | `#2c814a` | `#6fc285` | only the small mark of a connected account |
+
+- Each colour has one meaning. A rating of 3 and up is in the text colour on a neutral tile; only a rating below 3 has a colour.
 
 **5. What waits for a later Stage.**
 - The small chart needs statistics, which Part 1 does not compute. It arrives with the analytics (plan 0009, piece B). Until then the Overview leaves its place out.
