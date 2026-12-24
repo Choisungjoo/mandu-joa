@@ -33,7 +33,9 @@ enum class ReplyFilter(internal val store: ReplyStore.Filter) {
     ALL(ReplyStore.Filter.ALL),
     UNANSWERED(ReplyStore.Filter.UNANSWERED),
     /** Reviews whose current reply the provider rejected in moderation (Google `REJECTED`). */
-    REJECTED(ReplyStore.Filter.REJECTED);
+    REJECTED(ReplyStore.Filter.REJECTED),
+    /** Reviews whose reply was rejected or could not be sent. */
+    PROBLEMS(ReplyStore.Filter.PROBLEMS);
 
     companion object {
         fun parse(value: String): ReplyFilter? = entries.firstOrNull { it.name.equals(value.trim(), ignoreCase = true) }
@@ -55,8 +57,27 @@ data class RepliesView(
     val recentPublications: List<ReplyStore.PublicationRow>,
 )
 
+/** Where a review stands, decided here so every screen says the same (ADR 0010 §2). */
+enum class ReplyState(
+    /** True while the person still has to do something: a reply that was not accepted counts as no reply. */
+    val needsReply: Boolean,
+) {
+    WAITING(true),
+    PUBLISHING(false),
+    /** The last publication failed. */
+    NOT_SENT(true),
+    /** The provider's moderation rejected the reply. */
+    NOT_ACCEPTED(true),
+    /** Answered from this app. */
+    PUBLISHED(false),
+    /** Answered somewhere else. */
+    ANSWERED(false),
+}
+
 data class ReviewReplyView(
     val review: ReplyStore.ReplyRow,
+    val state: ReplyState,
+    val needsReply: Boolean,
     /** Null when Publish and Delete reply can run now; otherwise the reason, shown next to the buttons. */
     val publishBlockedReason: String?,
     /** True when the current reply was published from this app and is still there, so it can be deleted. */
@@ -121,14 +142,33 @@ class ReplyService(
             counts = store.counts(),
             reviews = rows.map { row ->
                 val liveReply = row.reply != null && row.reply.removedAt == null && row.replyStatus == ANSWERED
+                val state = state(row, liveReply)
                 ReviewReplyView(
                     review = row,
+                    state = state,
+                    needsReply = state.needsReply,
                     publishBlockedReason = viewerReason ?: refusals[row.providerCode] ?: blocked(row.providerCode, row.accountStatus, row.locationStatus, row.hasVoiceOfMerchant),
                     canDeleteReply = liveReply && row.replyPublishedHere,
                 )
             },
             recentPublications = store.recentPublications(RECENT_PUBLICATIONS),
         )
+    }
+
+    /** Whether the Inbox has something to answer, for its dot in the menu. */
+    fun anyToAnswer(): Boolean = store.anyToAnswer()
+
+    private fun state(row: ReplyStore.ReplyRow, liveReply: Boolean): ReplyState {
+        val last = row.latestPublication
+        val recent = last != null && last.createdAt.isAfter(Instant.now().minus(Duration.ofDays(ReplyStore.FAILURE_DAYS)))
+        return when {
+            last?.status == "QUEUED" || last?.status == "IN_PROGRESS" -> ReplyState.PUBLISHING
+            last?.status == "FAILED" && (!liveReply || recent) -> ReplyState.NOT_SENT
+            !liveReply -> ReplyState.WAITING
+            row.reply?.moderationState == "REJECTED" -> ReplyState.NOT_ACCEPTED
+            row.replyPublishedHere -> ReplyState.PUBLISHED
+            else -> ReplyState.ANSWERED
+        }
     }
 
     // --- Publish, delete, cancel ------------------------------------------------------------

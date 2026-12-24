@@ -10,30 +10,14 @@ h1, h2, h3 { letter-spacing: -.02em; }
 
 /* Fields: a soft fill instead of a border. */
 body .mantine-Input-wrapper[data-variant="default"]:not([data-error]) { --input-bg: var(--app-field); --input-bd: transparent; }
+body .mantine-Button-label { font-weight: 660; }
 /* Mantine sets a button's colours on the element, so these name the properties themselves. */
 body .mantine-Button-root[data-variant="outline"] { color: var(--app-accent-text); border: 1.5px solid color-mix(in srgb, var(--app-accent-text) 42%, transparent); }
 body .mantine-Button-root[data-variant="outline"]:hover { background: var(--app-accent-soft); }
-body .mantine-Button-root:not([data-variant="outline"]) { color: var(--app-on-accent); }
-
-/* ---------- the sheet: every page sits on it ---------- */
-.sheet { background: var(--app-surface); }
-@media (min-width: 48em) {
-  .sheet-frame { padding: var(--app-gutter) var(--app-gutter) var(--app-gutter) 0; }
-  .sheet {
-    height: calc(100dvh - 2 * var(--app-gutter));
-    overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--app-border) transparent;
-    padding: 28px 32px;
-    border-radius: var(--mantine-radius-xl);
-    box-shadow: var(--app-shadow);
-  }
-}
-@media (max-width: 47.99em) {
-  .sheet {
-    min-height: calc(100dvh - var(--app-header));
-    padding: 20px 18px calc(var(--app-tab-bar) + 36px + env(safe-area-inset-bottom));
-    border-radius: var(--mantine-radius-xl) var(--mantine-radius-xl) 0 0;
-  }
-}
+body .mantine-Button-root.danger { color: var(--app-bad); border-color: color-mix(in srgb, var(--app-bad) 50%, transparent); }
+body .mantine-Button-root.danger:hover { background: color-mix(in srgb, var(--app-bad) 9%, transparent); }
+body .mantine-Button-root[data-disabled], body .mantine-Button-root:disabled { background: var(--app-border); border-color: transparent; color: var(--mantine-color-dimmed); }
+body .mantine-Button-root:not([data-variant="outline"]):not(:disabled) { color: var(--app-on-accent); }
 
 /* ---------- the menu, straight on the ground ---------- */
 .sidebar { padding: 20px var(--app-gutter) var(--app-gutter); background: transparent; border: 0; color: var(--app-on-ground); }
@@ -64,6 +48,7 @@ body .mantine-Button-root:not([data-variant="outline"]) { color: var(--app-on-ac
 
 /* A page that needs the person: a dot, never a tint or a count. */
 .dot { display: block; flex: none; width: 10px; height: 10px; border-radius: 50%; }
+.dot[data-tone="ANSWER"] { background: var(--app-accent-text); }
 .dot[data-tone="ATTENTION"] { background: var(--app-warn); }
 .dot[data-tone="FAILED"] { background: var(--app-bad); }
 
@@ -107,7 +92,6 @@ body .mantine-Button-root:not([data-variant="outline"]) { color: var(--app-on-ac
   .sidebar .scheme-switch { flex-direction: column-reverse; justify-content: center; gap: 4px; min-height: 62px; padding: 0; font-size: var(--mantine-font-size-xs); }
   .sidebar .scheme-switch i { margin: 0; }
   .sidebar .account { flex-direction: column; gap: 4px; padding: 0; }
-  .sheet { padding: 24px; }
 }
 
 /* ---------- phone: the title on the ground, floating tabs ---------- */
@@ -140,56 +124,4 @@ body .mantine-Button-root:not([data-variant="outline"]) { color: var(--app-on-ac
 .login-card .brand { padding: 0; }
 .login-card .brand i { background: var(--app-accent-soft); color: var(--app-accent-text); }
 
-/* Ticket 4's cards inside the new pages: straight on the sheet, in the look's colours. */
-.legacy {
-  --bg: var(--app-field);
-  --card: transparent;
-  --border: var(--app-border);
-  --text: var(--mantine-color-text);
-  --muted: var(--mantine-color-dimmed);
-  --accent: var(--app-accent-text);
-  --ok: var(--app-ok);
-  --ok-bg: transparent;
-  --warn: var(--app-warn-text);
-  --warn-bg: transparent;
-  --bad: var(--app-bad);
-  --bad-bg: transparent;
-  --idle: var(--app-field);
-  color: var(--text);
-}
-/* The page's own title already says it. */
-.legacy .card > h2 { display: none; }
-.legacy .replies-head { margin-bottom: 16px; }
-.legacy .card { padding: 0; border: 0; border-radius: 0; box-shadow: none; }
-/* Buttons: filled for the main action, an outline for the others, red for disconnecting or deleting. */
-.legacy button, .legacy a.button {
-  display: inline-flex; align-items: center; justify-content: center;
-  min-height: 40px; padding: 7px 16px;
-  font-size: var(--mantine-font-size-sm); font-weight: 650; line-height: 1.4;
-  border: 1.5px solid transparent; border-radius: var(--mantine-radius-md);
-  background: var(--mantine-primary-color-filled); color: var(--app-on-accent);
-  transition: background-color .12s;
-}
-.legacy button:not(:disabled):hover, .legacy a.button:hover { background: var(--mantine-primary-color-filled-hover); }
-.legacy .button-secondary { background: transparent; color: var(--app-accent-text); border-color: color-mix(in srgb, var(--app-accent-text) 42%, transparent); }
-.legacy .button-secondary:not(:disabled):hover { background: var(--app-accent-soft); }
-.legacy .button-danger { background: transparent; color: var(--app-bad); border-color: color-mix(in srgb, var(--app-bad) 50%, transparent); }
-.legacy .button-danger:not(:disabled):hover { background: color-mix(in srgb, var(--app-bad) 9%, transparent); }
-.legacy .button-small { min-height: 32px; padding: 3px 12px; }
-/* One choice out of several: a segmented control. */
-.legacy .filters { gap: 0; padding: 3px; border-radius: var(--mantine-radius-md); background: var(--app-field); }
-.legacy .filters button { min-height: 36px; padding: 0 14px; border: 0; border-radius: 9px; }
-.legacy .filters .button-secondary { color: var(--app-text-2); }
-/* A state: a coloured dot and its word. */
-.legacy .pill { display: inline-flex; align-items: center; gap: 6px; padding: 0; background: none; font-size: var(--mantine-font-size-sm); font-weight: 640; color: var(--app-text-2); }
-.legacy .pill::before { content: ''; flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-.legacy .pill-ok::before { background: var(--app-ok); }
-.legacy .pill-warn { color: var(--app-warn-text); }
-.legacy .pill-warn::before { background: var(--app-warn); }
-.legacy .pill-bad { color: var(--app-bad); }
-.legacy th { font-size: var(--mantine-font-size-xs); }
-.legacy .stars { color: var(--app-star); }
-.legacy textarea, .legacy input, .legacy select { background: var(--app-field); color: var(--text); border-color: transparent; border-radius: var(--mantine-radius-md); }
-@media (max-width: 47.99em) { .legacy button, .legacy a.button, .legacy .filters button { min-height: var(--app-touch-target); } }
-
-@media (prefers-reduced-motion: reduce) { .page-link, .scheme-switch i, .scheme-switch i::after, .legacy button, .legacy a.button { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .page-link, .scheme-switch i, .scheme-switch i::after { transition: none; } }

@@ -434,6 +434,7 @@ class SyncStore(private val jdbc: NamedParameterJdbcTemplate) {
 
     data class RunRow(
         val id: UUID,
+        val accountId: UUID,
         val configurationId: UUID?,
         val resourceType: String,
         val locationName: String?,
@@ -497,21 +498,60 @@ class SyncStore(private val jdbc: NamedParameterJdbcTemplate) {
             )
         }
 
-    fun recentRuns(limit: Int): List<RunRow> = jdbc.query(
+    /** The newest [perAccount] runs of each account, so a busy account does not hide the others. */
+    fun recentRuns(accountIds: Collection<UUID>, perAccount: Int): List<RunRow> = if (accountIds.isEmpty()) emptyList() else jdbc.query(
         """
-        SELECT r.id, r.polling_configuration_id, r.resource_type, l.name AS location_name, r.trigger_type,
+        SELECT r.id, r.account_id, r.polling_configuration_id, r.resource_type, l.name AS location_name, r.trigger_type,
                r.status, r.started_at, r.finished_at, r.items_fetched, r.items_created, r.items_updated
-        FROM sync_runs r LEFT JOIN business_locations l ON l.id = r.location_id
+        FROM (
+            SELECT x.*, c.connected_account_id AS account_id,
+                   row_number() OVER (PARTITION BY c.connected_account_id ORDER BY x.started_at DESC) AS n
+            FROM polling_configurations c
+            CROSS JOIN LATERAL (
+                SELECT * FROM sync_runs WHERE polling_configuration_id = c.id ORDER BY started_at DESC LIMIT :limit
+            ) x
+            WHERE c.connected_account_id IN (:ids)
+        ) r
+        LEFT JOIN business_locations l ON l.id = r.location_id
+        WHERE r.n <= :limit
         ORDER BY r.started_at DESC
-        LIMIT :limit
         """.trimIndent(),
-        params("limit" to limit),
+        params("ids" to accountIds, "limit" to perAccount),
     ) { rs, _ ->
         RunRow(
-            rs.uuid("id")!!, rs.uuid("polling_configuration_id"), rs.getString("resource_type"),
+            rs.uuid("id")!!, rs.uuid("account_id")!!, rs.uuid("polling_configuration_id"), rs.getString("resource_type"),
             rs.getString("location_name"), rs.getString("trigger_type"), rs.getString("status"),
             rs.instant("started_at")!!, rs.instant("finished_at"), rs.getInt("items_fetched"),
             rs.getInt("items_created"), rs.getInt("items_updated"),
+        )
+    }
+
+    /** A failed sync of an account, as recorded in `sync_errors`. */
+    data class ProblemRow(
+        val id: UUID,
+        val accountId: UUID,
+        val locationName: String?,
+        val occurredAt: Instant,
+        val errorCode: String?,
+        val message: String,
+    )
+
+    /** The newest [perAccount] errors of each account in the last [days] days. */
+    fun recentProblems(accountIds: Collection<UUID>, days: Int, perAccount: Int): List<ProblemRow> = if (accountIds.isEmpty()) emptyList() else jdbc.query(
+        """
+        SELECT * FROM (
+            SELECT e.id, e.connected_account_id, l.name AS location_name, e.occurred_at, e.error_code, e.message,
+                   row_number() OVER (PARTITION BY e.connected_account_id ORDER BY e.occurred_at DESC) AS n
+            FROM sync_errors e LEFT JOIN business_locations l ON l.id = e.location_id
+            WHERE e.connected_account_id IN (:ids) AND e.occurred_at > now() - make_interval(days => :days)
+        ) x WHERE n <= :limit
+        ORDER BY occurred_at DESC
+        """.trimIndent(),
+        params("ids" to accountIds, "days" to days, "limit" to perAccount),
+    ) { rs, _ ->
+        ProblemRow(
+            rs.uuid("id")!!, rs.uuid("connected_account_id")!!, rs.getString("location_name"),
+            rs.instant("occurred_at")!!, rs.getString("error_code"), rs.getString("message"),
         )
     }
 

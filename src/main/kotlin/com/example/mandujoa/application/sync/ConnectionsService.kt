@@ -35,7 +35,12 @@ data class ConnectionsView(
     val googleConnectAvailable: Boolean = false,
     /** Recent OAuth connection attempts and how they ended (`oauth_states`). */
     val oauthAttempts: List<OAuthStateRepository.Attempt> = emptyList(),
+    /** Failed syncs of the last 7 days, the newest few per account. */
+    val recentProblems: List<SyncStore.ProblemRow> = emptyList(),
 ) {
+    /** How an account is doing, decided here so the menu, the Overview and Connections agree. */
+    enum class State { CONNECTED, FIRST_CHECK, RECONNECT, FAILING, DISCONNECTED }
+
     /**
      * One account with what may be done to it, decided here (ADR 0010 §2): the screen shows
      * Reconnect and Disconnect only when these say so.
@@ -43,6 +48,12 @@ data class ConnectionsView(
     data class AccountView(
         val account: SyncStore.AccountRow,
         val configurations: List<SyncStore.ConfigurationRow>,
+        val state: State,
+        /**
+         * The oldest last success among the syncs that run, so one silent location cannot hide behind
+         * the others; null before the first success.
+         */
+        val lastSuccessAt: Instant?,
         val canReconnect: Boolean = false,
         val canDisconnect: Boolean = false,
     )
@@ -50,11 +61,14 @@ data class ConnectionsView(
 
 /**
  * How a page looks in the menu (ADR 0010 §4): a tint when it needs the user, decided on the server.
- * `FAILED` (red) beats `ATTENTION` (yellow); null is no tint.
+ * `FAILED` (red) beats `ATTENTION` (yellow); null is no tint. `ANSWER` (the accent colour) marks the
+ * Inbox while something waits for a reply.
  */
-data class NavStatus(val connections: PageStatus) {
+data class NavStatus(val connections: PageStatus, val inbox: InboxStatus = InboxStatus(null)) {
+    /** No count: stored reviews are not counted (ADR 0012 §5). */
+    data class InboxStatus(val tone: Tone?)
     data class PageStatus(val tone: Tone?, val count: Int)
-    enum class Tone { ATTENTION, FAILED }
+    enum class Tone { ANSWER, ATTENTION, FAILED }
 }
 
 data class ManualSyncOutcome(val status: Status, val configurationId: UUID) {
@@ -91,15 +105,17 @@ class ConnectionsService(
         return ConnectionsView(
             accounts.map {
                 ConnectionsView.AccountView(
-                    it, configurations[it.id].orEmpty(),
+                    it, configurations[it.id].orEmpty(), state(it, configurations[it.id].orEmpty()),
+                    lastSuccessAt = lastSuccess(configurations[it.id].orEmpty()),
                     // Only OAuth accounts (Google) can be reconnected or disconnected (ADR 0006 §4).
                     canReconnect = it.providerCode == GOOGLE && it.status != ACTIVE && connectAvailable,
                     canDisconnect = it.providerCode == GOOGLE && it.status != DISCONNECTED,
                 )
             },
-            store.recentRuns(RECENT_RUNS),
+            store.recentRuns(accounts.map { it.id }, RECENT_RUNS),
             googleConnectAvailable = connectAvailable,
             oauthAttempts = oauthStates.recent(OAUTH_ATTEMPTS),
+            recentProblems = store.recentProblems(accounts.map { it.id }, PROBLEM_DAYS, PROBLEMS),
         )
     }
 
@@ -112,8 +128,9 @@ class ConnectionsService(
     fun navStatus(): NavStatus {
         val accounts = store.accountRows(MAX_ACCOUNTS).filter { it.status != DISCONNECTED }
         val configurations = store.configurationRows(accounts.map { it.id }).groupBy { it.accountId }
-        val (attention, others) = accounts.partition { it.status == REAUTH_REQUIRED }
-        val failed = others.filter { a -> a.status == ERROR || configurations[a.id].orEmpty().any(::keepsFailing) }
+        val states = accounts.map { state(it, configurations[it.id].orEmpty()) }
+        val failed = states.filter { it == ConnectionsView.State.FAILING }
+        val attention = states.filter { it == ConnectionsView.State.RECONNECT }
         val tone = when {
             failed.isNotEmpty() -> NavStatus.Tone.FAILED
             attention.isNotEmpty() -> NavStatus.Tone.ATTENTION
@@ -122,8 +139,21 @@ class ConnectionsService(
         return NavStatus(NavStatus.PageStatus(tone, failed.size + attention.size))
     }
 
-    private fun keepsFailing(c: SyncStore.ConfigurationRow): Boolean =
-        c.enabled && c.consecutiveFailures > 0 && (c.locationStatus == null || c.locationStatus == ACTIVE)
+    private fun state(account: SyncStore.AccountRow, configurations: List<SyncStore.ConfigurationRow>): ConnectionsView.State = when {
+        account.status == DISCONNECTED -> ConnectionsView.State.DISCONNECTED
+        account.status == REAUTH_REQUIRED -> ConnectionsView.State.RECONNECT
+        account.status == ERROR || configurations.any(::keepsFailing) -> ConnectionsView.State.FAILING
+        lastSuccess(configurations) == null -> ConnectionsView.State.FIRST_CHECK
+        else -> ConnectionsView.State.CONNECTED
+    }
+
+    private fun lastSuccess(configurations: List<SyncStore.ConfigurationRow>): Instant? =
+        configurations.filter(::runs).mapNotNull { it.lastSuccessAt }.minOrNull()
+
+    private fun keepsFailing(c: SyncStore.ConfigurationRow): Boolean = runs(c) && c.consecutiveFailures > 0
+
+    private fun runs(c: SyncStore.ConfigurationRow): Boolean =
+        c.enabled && (c.locationStatus == null || c.locationStatus == ACTIVE)
 
     /**
      * Starts a manual run. The lease is claimed here, so a running connection is reported at once;
@@ -197,7 +227,9 @@ class ConnectionsService(
 
     companion object {
         private const val MAX_ACCOUNTS = 100
-        private const val RECENT_RUNS = 10
+        private const val RECENT_RUNS = 15
+        private const val PROBLEM_DAYS = 7
+        private const val PROBLEMS = 5
         private const val OAUTH_ATTEMPTS = 5
         private const val GOOGLE = "GOOGLE_BUSINESS_PROFILE"
         private const val ACTIVE = "ACTIVE"

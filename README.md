@@ -46,17 +46,17 @@ Every accepted decision is an ADR in [`docs/decisions`](docs/decisions), and the
 | Deduplication | Unique keys on provider IDs plus `INSERT … ON CONFLICT` upserts | ✅ Done |
 | Retention | Daily purge of expired provider content (including each location's rating and review count) and old operational data; every run recorded | ✅ Done |
 | Audit trail | Append-only `audit_events`; user actions and job outcomes | ✅ Done |
-| User screens | `/app/connections` (accounts, sync state, Connect Google) and `/app/replies` (write a reply and publish it in one press), one address per screen | ✅ Done |
+| User screens | One app at `/app/`, light or dark, on desktop and phone: Overview (what to answer first, the latest reviews), Inbox (reviews, filters, replies), Connections (accounts, checks, problems), Locations (each store's rating) and Settings (account, password, display). Analytics and Activity log come later | ✅ Done |
 | Status screen | Operators only: DB health, migrations, tables, retention, sync, recent activity | ✅ Done |
 | Layers and profiles | Layer-first packages checked by ArchUnit; `dev` / `staging` / `prod` with startup safety checks | ✅ Done |
 | Provider interface | Capability-based contract: connection check, discovery, reviews, interactions, replies | ✅ Done |
 | Mock provider | Generates and updates fake reviews; simulates rate limits, auth expiry and outages | ✅ Done |
 | Polling engine | 15-minute default, pagination, initial + incremental sync, backoff, no overlapping runs | ✅ Done |
-| Manual sync | "Sync now" and "Test connection" on the Connections screen, audited | ✅ Done |
+| Manual sync | "Check now" and "Test the sign-in" on the Connections page, audited | ✅ Done |
 | Google Business Profile | OAuth 2.0 with PKCE, encrypted tokens, discovery, review sync, owner replies (ADR 0006); proven against a fake Google, real publishing stays off until login | ✅ Done |
-| Location rating | Each location's average rating and total review count, exactly as Google reports them, at the top of Replies; cleared after 30 days without a sync (ADR 0008) | ✅ Done |
-| Replies | Write → Publish in one press (that press is the approval, ADR 0007), delete with a confirmation, retries with the same idempotency key, every step audited | ✅ Done |
-| Review dashboard | Inbox, filters, draft editor, approval before publishing | 🚧 Planned |
+| Location rating | Each location's average rating and total review count, exactly as Google reports them, on the store tabs and on Locations; cleared after 30 days without a sync (ADR 0008) | ✅ Done |
+| Replies | Write → Publish → confirm the exact text in a dialog (that confirmation is the approval, ADR 0011), delete with a confirmation, retries with the same idempotency key, every step audited | ✅ Done |
+| Review dashboard | Ticket 5: the pages above are in; saved drafts, filters on the server, more settings and analytics follow ([plan](docs/plans/0009-review-management-dashboard.md)) | 🚧 In progress |
 | Security | Login for the dashboard and APIs (today manual actions are recorded as `anonymous`) | 🚧 Planned |
 | Staging | HTTPS deployment behind NGINX on a dedicated subdomain | 🚧 Planned |
 
@@ -226,9 +226,9 @@ To run the app you need Docker Desktop only. Java, Maven, Node and PostgreSQL ru
 
    Flyway creates the schema, the `dev` profile seeds a demo organization with a mock account, and the polling engine starts syncing on its own.
 
-3. Open **http://mandujoa.local/**: the home page links the user screens and the status screen, and a bar at the top of each screen moves between them. **/app/connections** shows the mock account, its locations and their sync runs; press **Sync now** or **Test connection**. On **http://mandujoa.local/app/replies** you write a reply and press **Publish**. The operator screen **http://mandujoa.local/status/** shows the database, jobs and every action in Recent activity.
+3. Open **http://mandujoa.local/**: the home page links the user screens and the status screen, and a bar at the top of each screen moves between them. **/app/connections** shows the mock account, its stores and its recent checks; press **Check now** or **Test the sign-in**. On **http://mandujoa.local/app/inbox** you write a reply, press **Publish** and confirm the text. The operator screen **http://mandujoa.local/status/** shows the database, jobs and every action in Recent activity.
 
-4. Connect a (fake) Google account: on **/app/connections** press **Connect Google account**. The consent page comes from the `test-google` container, not from Google; press **Allow**. Two fake accounts appear, and within a minute the polling engine syncs the location Mandu Joa Gangnam and its 6 reviews into **/app/replies**. Publishing there goes to the fake only (`publish-mode=fake-only`).
+4. Connect a (fake) Google account: on **/app/connections** press **Connect an account**. The consent page comes from the `test-google` container, not from Google; press **Allow**. Two fake accounts appear, and within a minute the polling engine syncs the location Mandu Joa Gangnam and its 6 reviews into **/app/inbox**. Publishing there goes to the fake only (`publish-mode=fake-only`).
 
 Running the tests needs a JDK 17 and Docker (the tests start a real PostgreSQL through Testcontainers; `mvnw` downloads Maven and the build downloads Node):
 

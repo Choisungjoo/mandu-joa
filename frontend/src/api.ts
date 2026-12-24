@@ -51,6 +51,21 @@ export async function apiFetch(url: string, init: RequestInit = {}, options: { r
   return res;
 }
 
+/** A change sent as JSON: the status and the answer's body, or a plain message when the app can't be reached. */
+export async function send(method: string, url: string, body?: unknown): Promise<{ status: number; ok: boolean; body: Record<string, unknown>; error?: string }> {
+  try {
+    const res = await apiFetch(url, {
+      method,
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const answer = res.headers.get('content-type')?.includes('json') ? await res.json() : {};
+    return { status: res.status, ok: res.ok, body: answer ?? {} };
+  } catch (e) {
+    return { status: 0, ok: false, body: {}, error: `Could not reach the app: ${e instanceof Error ? e.message : String(e)}` };
+  }
+}
+
 export type Me = {
   userId: string;
   email: string;

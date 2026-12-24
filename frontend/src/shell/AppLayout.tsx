@@ -1,12 +1,12 @@
 import { AppShell, Drawer, Group, Stack, Title, UnstyledButton, useComputedColorScheme, useMantineColorScheme, useMantineTheme } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import { IconDots, IconLogout, IconMoon } from '@tabler/icons-react';
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { Link, Outlet, useLocation } from 'react-router';
-import { apiFetch, errorMessage, LOGIN_PATH } from '../api';
 import { useMe } from './me';
 import { toneLabel, useNavStatus, type Tone } from './navStatus';
 import { PAGES, TAB_KEYS, pageAt, type PageDef } from './pages';
+import { signOut } from './signOut';
 import { useDesktop } from './useDesktop';
 
 // The shell of every signed-in page (ADR 0010 §4, the Calm look of 2026-12-23): one light sheet on a
@@ -14,18 +14,6 @@ import { useDesktop } from './useDesktop';
 // - desktop (768 px and wider): a menu with every page, narrow below 1200 px;
 // - phone: the page title on top, floating tabs (Overview, Inbox, Analytics, More), and
 //   More opening a drawer with the other pages and the account.
-
-async function signOut() {
-  try {
-    const res = await apiFetch('/api/auth/logout', { method: 'POST' }, { redirectOn401: false });
-    // 401: the session was already over.
-    if (!res.ok && res.status !== 401) throw new Error(await errorMessage(res));
-  } catch (e) {
-    window.alert(`You are still signed in. ${e instanceof Error ? e.message : String(e)}`);
-    return;
-  }
-  window.location.assign(LOGIN_PATH);
-}
 
 function Dot({ tone }: { tone: Tone | null | undefined }) {
   return tone ? <span className="dot" data-tone={tone} role="img" aria-label={toneLabel(tone)} /> : null;
@@ -97,19 +85,20 @@ export function AppLayout() {
   // More shows the strongest dot of the pages under it.
   const moreTone = rest.map((p) => status[p.key]?.tone).find((t) => t === 'FAILED') ?? rest.map((p) => status[p.key]?.tone).find(Boolean);
 
-  // The sheet scrolls by itself on a desktop, the window on a phone: a new page starts at the top.
-  const sheet = useRef<HTMLDivElement>(null);
+  // An open conversation or account fills a phone: no title bar and no tabs, its own Back button.
+  const detail = phone && /^\/app\/(inbox|connections)\/./.test(location.pathname);
+
+  // The window scrolls on a phone (each page's sheet does on a desktop): a new page starts at the top.
   useEffect(() => {
-    sheet.current?.scrollTo(0, 0);
     window.scrollTo(0, 0);
   }, [location.pathname]);
 
   const { headerHeight, tabBarHeight, sidebarWidth, railWidth } = theme.other;
   return (
     <AppShell
-      header={{ height: headerHeight, collapsed: !phone }}
+      header={{ height: headerHeight, collapsed: !phone || detail }}
       navbar={{ width: { base: railWidth, lg: sidebarWidth }, breakpoint: 'sm', collapsed: { mobile: true } }}
-      footer={{ height: tabBarHeight + 24, collapsed: !phone, offset: false }}
+      footer={{ height: tabBarHeight + 24, collapsed: !phone || detail, offset: false }}
       padding={0}
     >
       <AppShell.Header className="phone-header">
@@ -131,7 +120,7 @@ export function AppLayout() {
       </AppShell.Navbar>
 
       <AppShell.Main>
-        <div className="sheet-frame"><div className="sheet" ref={sheet}><Outlet /></div></div>
+        <Outlet />
       </AppShell.Main>
 
       <AppShell.Footer className="tab-bar">
