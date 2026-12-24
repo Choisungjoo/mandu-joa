@@ -16,6 +16,7 @@ import com.example.mandujoa.persistence.integration.ConnectedAccountRepository
 import com.example.mandujoa.persistence.organization.OrganizationRepository
 import com.example.mandujoa.persistence.sync.PollingConfiguration
 import com.example.mandujoa.persistence.sync.PollingConfigurationRepository
+import com.example.mandujoa.persistence.sync.SyncStore
 import com.example.mandujoa.provider.AccountDiscovery
 import com.example.mandujoa.provider.OAuthConsent
 import com.example.mandujoa.provider.OAuthTokenSource
@@ -71,6 +72,7 @@ class OAuthConnectService(
     private val organizations: OrganizationRepository,
     private val accounts: ConnectedAccountRepository,
     private val configurations: PollingConfigurationRepository,
+    private val syncStore: SyncStore,
     private val auditEvents: AuditEventRepository,
     private val json: ObjectMapper,
     private val tx: TransactionTemplate,
@@ -208,10 +210,13 @@ class OAuthConnectService(
         val organization = organizations.getReferenceById(organizationId)
         val now = Instant.now()
         val replacedRefs = mutableSetOf<String>()
+        val restarting = mutableSetOf<ConnectedAccount>()
         val saved = found.map { p ->
             val account = accounts.findByOrganizationIdAndProviderCodeAndExternalAccountId(organizationId, PROVIDER, p.externalAccountId)
                 .orElseGet { ConnectedAccount(organization, PROVIDER, p.externalAccountId) }
             account.credentialRef?.takeIf { it != ref }?.let(replacedRefs::add)
+            // Asked before reconnect() makes it ACTIVE. A new account is ACTIVE already and has nothing to restart.
+            if (account.status != ConnectedAccount.Status.ACTIVE) restarting += account
             account.reconnect(now)
             account.credentialRef = ref
             p.name?.let { account.displayName = it }
@@ -225,6 +230,8 @@ class OAuthConnectService(
                 configurations.save(PollingConfiguration.forAccount(account).apply { intervalSeconds = polling.defaultInterval.seconds.toInt() })
             }
         }
+        // Retention may have purged their reviews, and an incremental sync would not fetch those again.
+        restarting.forEach { syncStore.restartFromBeginning(it.id) }
         // A reconnect replaces the old grant; drop it once nothing points at it.
         replacedRefs.mapNotNull(CredentialRef::idOf).forEach { credentials.deleteIfUnreferenced(it) }
         return saved.map { it.id }

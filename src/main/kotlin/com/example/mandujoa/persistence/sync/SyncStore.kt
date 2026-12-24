@@ -179,6 +179,27 @@ class SyncStore(private val jdbc: NamedParameterJdbcTemplate) {
     }
 
     /**
+     * Makes every configuration of the account sync from the beginning, starting now: a reconnected
+     * account may have lost its content to retention, and an incremental sync would not fetch it again.
+     */
+    fun restartFromBeginning(accountId: UUID) {
+        jdbc.update(
+            """
+            UPDATE sync_cursors SET high_watermark = NULL, page_token = NULL, updated_at = now(), version = version + 1
+            WHERE polling_configuration_id IN (SELECT id FROM polling_configurations WHERE connected_account_id = :account)
+            """.trimIndent(),
+            params("account" to accountId),
+        )
+        jdbc.update(
+            """
+            UPDATE polling_configurations SET next_run_at = now(), updated_at = now(), version = version + 1
+            WHERE connected_account_id = :account
+            """.trimIndent(),
+            params("account" to accountId),
+        )
+    }
+
+    /**
      * Ends this configuration's earlier runs that never finished (the app stopped in the middle), with
      * a `sync_errors` row each, so none stays RUNNING for ever. Call with the lease held: no other run
      * of the configuration is then alive.
