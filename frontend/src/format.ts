@@ -36,6 +36,29 @@ export function formatRelative(iso: string | null | undefined, now = Date.now())
   return diffSec >= 0 ? `in ${value} ${unit}` : `${value} ${unit} ago`;
 }
 
+/** "now", "12m", "3h", "4d": the time in a list row. */
+export function formatShort(iso: string | null | undefined, now = Date.now()): string {
+  if (!iso) return '';
+  const min = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60_000));
+  return min < 1 ? 'now' : min < 60 ? `${min}m` : min < 1440 ? `${Math.round(min / 60)}h` : `${Math.round(min / 1440)}d`;
+}
+
+/** The clock time today, with the day in front for older times. */
+export function formatClock(iso: string): string {
+  const at = new Date(iso);
+  const time = at.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false });
+  return at.toDateString() === new Date().toDateString() ? time
+    : `${at.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} ${time}`;
+}
+
+/** "Every 15 min", "Every hour", "Once a day". */
+export function formatInterval(seconds: number): string {
+  const min = Math.max(1, Math.round(seconds / 60));
+  if (min === 1440) return 'Once a day';
+  if (min === 60) return 'Every hour';
+  return min % 60 === 0 ? `Every ${min / 60} h` : `Every ${min} min`;
+}
+
 /** Pill tone for a run or migration state: failed → bad, success → ok, anything else → warn. */
 export function stateTone(state: string): 'ok' | 'warn' | 'bad' {
   const s = state.toLowerCase();

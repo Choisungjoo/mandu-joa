@@ -1,9 +1,9 @@
 import { createBrowserRouter, Navigate, RouterProvider } from 'react-router';
 import { LoginPage } from './LoginPage';
 import { ConnectionsPage } from './pages/ConnectionsPage';
-import { InboxItemPage } from './pages/InboxItemPage';
 import { InboxPage } from './pages/InboxPage';
 import { LaterPage } from './pages/LaterPage';
+import { LocationsPage } from './pages/LocationsPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -23,11 +23,11 @@ const router = createBrowserRouter([
     element: <SignedIn><AppLayout /></SignedIn>,
     children: [
       { index: true, element: <OverviewPage /> },
-      { path: 'inbox', element: <InboxPage /> },
-      { path: 'inbox/:id', element: <InboxItemPage /> },
+      // One element for the list and a conversation, so text being typed survives moving between them.
+      { path: 'inbox/:id?', element: <InboxPage /> },
       { path: 'analytics', element: later('analytics') },
-      { path: 'locations', element: later('locations') },
-      { path: 'connections', element: <ConnectionsPage /> },
+      { path: 'locations', element: <LocationsPage /> },
+      { path: 'connections/:id?', element: <ConnectionsPage /> },
       { path: 'activity', element: later('activity') },
       { path: 'settings', element: <SettingsPage /> },
       // Ticket 4's Replies screen is now the Inbox.

@@ -1,13 +1,5 @@
-import { Anchor, Text } from '@mantine/core';
-import { Link } from 'react-router';
-import { PageHeader } from '../shell/PageHeader';
+import { Empty, Go, Page } from '../ui/bits';
 
 export function NotFoundPage() {
-  return (
-    <>
-      <PageHeader title="Page not found" />
-      <Text c="dimmed">There is no page at this address.</Text>
-      <Anchor component={Link} to="/app/" mt="sm" display="inline-block">Go to the Overview</Anchor>
-    </>
-  );
+  return <Page title="Page not found"><Empty title="There is no page at this address"><Go to="/app/">Go to the Overview</Go></Empty></Page>;
 }

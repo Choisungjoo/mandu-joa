@@ -4,8 +4,8 @@ import type { PageKey } from './pages';
 
 // Which pages need the user (ADR 0010 §4): decided on the server (/api/app/nav), shown as a dot.
 
-export type Tone = 'ATTENTION' | 'FAILED';
-export type PageStatus = { tone: Tone | null; count: number };
+export type Tone = 'ANSWER' | 'ATTENTION' | 'FAILED';
+export type PageStatus = { tone: Tone | null; count?: number };
 export type NavStatus = Partial<Record<PageKey, PageStatus>>;
 
 const REFRESH_MS = 60_000;
@@ -25,5 +25,5 @@ export function useNavStatus(): NavStatus {
 }
 
 export function toneLabel(tone: Tone | null | undefined): string | undefined {
-  return tone === 'FAILED' ? 'failed' : tone === 'ATTENTION' ? 'needs attention' : undefined;
+  return tone === 'FAILED' ? 'failed' : tone === 'ATTENTION' ? 'needs attention' : tone === 'ANSWER' ? 'something needs a reply' : undefined;
 }

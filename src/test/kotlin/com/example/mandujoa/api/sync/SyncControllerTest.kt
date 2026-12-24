@@ -168,7 +168,37 @@ class SyncControllerTest(
             jsonPath("$.accounts[?(@.account.externalAccountId == '${f.externalAccountId}')].configurations.length()") {
                 value(hasItem(5))
             }
-            jsonPath("$.recentRuns[0].status") { exists() }
+            jsonPath("$.recentRuns[?(@.accountId == '${f.account.id}')].status") { value(hasItem("SUCCEEDED")) }
+            // The new location syncs have not run, the account itself has.
+            jsonPath("$.accounts[?(@.account.id == '${f.account.id}')].state") { value(hasItem("CONNECTED")) }
+            jsonPath("$.recentProblems[?(@.accountId == '${f.account.id}')]") { isEmpty() }
+        }
+    }
+
+    @Test
+    fun `each account carries its state, its own runs and this week's problems`() {
+        val quiet = Fixture()
+        val f = Fixture()
+        val path = "$.accounts[?(@.account.id == '${f.account.id}')]"
+        mvc.get("/api/sync/connections").andExpect { jsonPath("$path.state") { value(hasItem("FIRST_CHECK")) } }
+        engine.sync(quiet.locationsConfig, SyncTrigger.MANUAL)
+        repeat(20) { engine.sync(f.locationsConfig, SyncTrigger.MANUAL) }
+
+        mock.remote.failNext(Category.AUTH_EXPIRED)
+        engine.sync(f.locationsConfig, SyncTrigger.MANUAL)
+        jdbc.update(
+            "INSERT INTO sync_errors (organization_id, connected_account_id, message, occurred_at) SELECT organization_id, id, 'long ago', now() - interval '8 days' FROM connected_accounts WHERE id = ?",
+            f.account.id,
+        )
+
+        mvc.get("/api/sync/connections").andExpect {
+            jsonPath("$path.state") { value(hasItem("RECONNECT")) }
+            jsonPath("$path.lastSuccessAt") { value(hasItem(org.hamcrest.Matchers.notNullValue())) }
+            // Twenty runs of one account do not push out the only run of another.
+            jsonPath("$.recentRuns[?(@.accountId == '${f.account.id}')]") { value(org.hamcrest.Matchers.hasSize<Any>(15)) }
+            jsonPath("$.recentRuns[?(@.accountId == '${quiet.account.id}')]") { value(org.hamcrest.Matchers.hasSize<Any>(1)) }
+            jsonPath("$.recentProblems[?(@.accountId == '${f.account.id}')]") { value(org.hamcrest.Matchers.hasSize<Any>(1)) }
+            jsonPath("$.recentProblems[?(@.message == 'long ago')]") { isEmpty() }
         }
     }
 }

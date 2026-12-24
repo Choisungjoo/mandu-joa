@@ -46,6 +46,9 @@ class AppRoutesArchitectureTest(@Autowired private val mvc: MockMvc) {
         mvc.get("/api/app/nav").andExpect {
             status { isOk() }
             jsonPath("$.connections.count") { isNumber() }
+            // Stored reviews are not counted (ADR 0012 section 5): the Inbox only has a dot.
+            jsonPath("$.inbox") { exists() }
+            jsonPath("$.inbox.count") { doesNotExist() }
         }
     }
 }

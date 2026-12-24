@@ -325,10 +325,11 @@ class ReplyStore(private val jdbc: NamedParameterJdbcTemplate) {
 
     // --- Read model for the Replies card --------------------------------------------------
 
-    enum class Filter { ALL, UNANSWERED, REJECTED }
+    enum class Filter { ALL, UNANSWERED, REJECTED, PROBLEMS }
 
     data class ReplyRow(
         val reviewId: UUID,
+        val locationId: UUID,
         val providerCode: String,
         val providerName: String,
         val locationName: String?,
@@ -374,12 +375,26 @@ class ReplyStore(private val jdbc: NamedParameterJdbcTemplate) {
                     SELECT x.review_id FROM interactions x
                     WHERE x.interaction_type = 'OWNER_REPLY' AND x.moderation_state = 'REJECTED' AND x.removed_at_provider_at IS NULL)
             """.trimIndent()
+            // The same for replies that were not sent.
+            Filter.PROBLEMS -> """
+                SELECT r.* FROM reviews r WHERE r.id IN (
+                    SELECT x.review_id FROM interactions x
+                    WHERE x.interaction_type = 'OWNER_REPLY' AND x.moderation_state = 'REJECTED' AND x.removed_at_provider_at IS NULL)
+                   OR r.id IN (SELECT f.review_id FROM response_publications f WHERE f.status = 'FAILED')
+            """.trimIndent()
         }
-        val where = if (filter == Filter.REJECTED) "i.moderation_state = 'REJECTED' AND i.removed_at_provider_at IS NULL" else "true"
+        val rejected = "i.moderation_state = 'REJECTED' AND i.removed_at_provider_at IS NULL"
+        val where = when (filter) {
+            Filter.REJECTED -> rejected
+            // An old failure on a review that has a reply is over; without a reply it still waits.
+            Filter.PROBLEMS -> "(($rejected AND r.reply_status = 'ANSWERED') OR (pub.status = 'FAILED' " +
+                "AND (r.reply_status = 'UNANSWERED' OR pub.created_at > now() - interval '$FAILURE_DAYS days')))"
+            else -> "true"
+        }
         val rows = jdbc.query(
             """
             WITH picked AS ($picked)
-            SELECT r.id, r.provider_code, p.display_name AS provider_name, l.name AS location_name,
+            SELECT r.id, r.location_id, r.provider_code, p.display_name AS provider_name, l.name AS location_name,
                    l.has_voice_of_merchant, l.status AS location_status, a.status AS account_status,
                    r.reviewer_display_name, r.reviewer_is_anonymous, r.star_rating, r.comment,
                    r.content_purged_at IS NOT NULL AS content_purged, r.review_created_at, r.review_updated_at, r.reply_status,
@@ -400,7 +415,7 @@ class ReplyStore(private val jdbc: NamedParameterJdbcTemplate) {
                 LIMIT 1
             ) i ON true
             LEFT JOIN LATERAL (
-                SELECT id FROM response_publications WHERE review_id = r.id ORDER BY created_at DESC LIMIT 1
+                SELECT id, status, created_at FROM response_publications WHERE review_id = r.id ORDER BY created_at DESC LIMIT 1
             ) pub ON true
             WHERE $where
             ORDER BY $newestFirst
@@ -411,6 +426,7 @@ class ReplyStore(private val jdbc: NamedParameterJdbcTemplate) {
             val reviewId = rs.uuid("id")!!
             ReplyRow(
                 reviewId = reviewId,
+                locationId = rs.uuid("location_id")!!,
                 providerCode = rs.getString("provider_code"),
                 providerName = rs.getString("provider_name"),
                 locationName = rs.getString("location_name"),
@@ -498,6 +514,27 @@ class ReplyStore(private val jdbc: NamedParameterJdbcTemplate) {
         )
     }
 
+    /**
+     * Whether a review at an active location of a connected account waits for a reply, or its reply was
+     * not accepted. Only yes or no: stored reviews are never counted (ADR 0012 section 5).
+     */
+    fun anyToAnswer(): Boolean = jdbc.queryForObject(
+        """
+        SELECT EXISTS (
+            SELECT 1 FROM reviews r
+            JOIN business_locations l ON l.id = r.location_id
+            JOIN connected_accounts a ON a.id = l.connected_account_id
+            WHERE l.status = 'ACTIVE' AND a.status <> 'DISCONNECTED'
+              AND ((r.reply_status = 'UNANSWERED' AND NOT EXISTS (
+                       SELECT 1 FROM response_publications p WHERE p.review_id = r.id AND p.status IN ('QUEUED', 'IN_PROGRESS')))
+                   OR (r.reply_status = 'ANSWERED' AND EXISTS (
+                       SELECT 1 FROM interactions x
+                       WHERE x.review_id = r.id AND x.interaction_type = 'OWNER_REPLY'
+                         AND x.moderation_state = 'REJECTED' AND x.removed_at_provider_at IS NULL))))
+        """.trimIndent(),
+        params(), Boolean::class.java,
+    )!!
+
     /** This app's own publications only: stored reviews are never counted (ADR 0012 section 5). */
     data class Counts(val inFlight: Int, val failedLast7Days: Int)
 
@@ -515,7 +552,9 @@ class ReplyStore(private val jdbc: NamedParameterJdbcTemplate) {
 
     private fun ResultSet.instant(column: String): Instant? = getTimestamp(column)?.toInstant()
 
-    private companion object {
-        const val OPEN_DRAFT = "'DRAFT', 'PENDING_APPROVAL', 'APPROVED'"
+    companion object {
+        /** How long a failed publication of a review that already has a reply is still shown as a problem. */
+        const val FAILURE_DAYS = 7L
+        private const val OPEN_DRAFT = "'DRAFT', 'PENDING_APPROVAL', 'APPROVED'"
     }
 }

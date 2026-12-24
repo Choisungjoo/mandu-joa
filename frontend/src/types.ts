@@ -120,6 +120,7 @@ export interface ConfigurationRow {
 
 export interface RunRow {
   id: string;
+  accountId: string;
   configurationId: string | null;
   resourceType: string;
   locationName: string | null;
@@ -143,11 +144,35 @@ export interface OAuthAttempt {
   completedAt: string | null;
 }
 
+/** How an account is doing, decided on the server (ConnectionsView.State). */
+export type AccountState = 'CONNECTED' | 'FIRST_CHECK' | 'RECONNECT' | 'FAILING' | 'DISCONNECTED';
+
+export interface AccountView {
+  account: AccountRow;
+  configurations: ConfigurationRow[];
+  state: AccountState;
+  /** The oldest last success among its syncs, so a silent location cannot hide behind the others. */
+  lastSuccessAt: string | null;
+  canReconnect: boolean;
+  canDisconnect: boolean;
+}
+
+/** A failed sync of the last 7 days. */
+export interface ProblemRow {
+  id: string;
+  accountId: string;
+  locationName: string | null;
+  occurredAt: string;
+  errorCode: string | null;
+  message: string;
+}
+
 export interface Connections {
-  accounts: { account: AccountRow; configurations: ConfigurationRow[]; canReconnect: boolean; canDisconnect: boolean }[];
+  accounts: AccountView[];
   recentRuns: RunRow[];
   googleConnectAvailable: boolean;
   oauthAttempts: OAuthAttempt[];
+  recentProblems: ProblemRow[];
 }
 
 export interface Activity {
@@ -205,6 +230,7 @@ export interface CurrentReply {
 
 export interface ReplyRow {
   reviewId: string;
+  locationId: string;
   providerCode: string;
   providerName: string;
   locationName: string | null;
@@ -224,8 +250,13 @@ export interface ReplyRow {
   replyPublishedHere: boolean;
 }
 
+/** Where a review stands, decided on the server (ReplyState). */
+export type ReplyState = 'WAITING' | 'PUBLISHING' | 'NOT_SENT' | 'NOT_ACCEPTED' | 'PUBLISHED' | 'ANSWERED';
+
 export interface ReviewReplyView {
   review: ReplyRow;
+  state: ReplyState;
+  needsReply: boolean;
   publishBlockedReason: string | null;
   canDeleteReply: boolean;
 }
@@ -238,7 +269,7 @@ export interface PublicationRow {
   starRating: number | null;
 }
 
-export type ReplyFilter = 'ALL' | 'UNANSWERED' | 'REJECTED';
+export type ReplyFilter = 'ALL' | 'UNANSWERED' | 'REJECTED' | 'PROBLEMS';
 
 // Mirrors ReplyStore.LocationRating: the provider's own figures for a location (ADR 0008).
 export interface LocationRating {

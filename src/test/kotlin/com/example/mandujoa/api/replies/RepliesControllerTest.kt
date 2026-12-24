@@ -131,6 +131,44 @@ class RepliesControllerTest(
         }
     }
 
+    private fun stateOf(review: UUID, filter: String): String? = mapper.readTree(
+        mvc.get("/api/replies?filter=$filter").andReturn().response.contentAsString,
+    ).path("reviews").firstOrNull { it.path("review").path("reviewId").asText() == review.toString() }?.path("state")?.asText()
+
+    @Test
+    fun `each review says where it stands, and problems have their own list`() {
+        val review = review()
+        // Newest of all, so other tests' reviews cannot push it out of the list.
+        jdbc.update("UPDATE reviews SET review_updated_at = now() + interval '1 hour' WHERE id = ?", review)
+        val location = jdbc.queryForObject("SELECT location_id FROM reviews WHERE id = ?", UUID::class.java, review)
+        mvc.get("/api/replies").andExpect {
+            jsonPath("$.reviews[?(@.review.reviewId == '$review')].review.locationId") { value(hasItem(location.toString())) }
+            jsonPath("$.reviews[?(@.review.reviewId == '$review')].needsReply") { value(hasItem(true)) }
+        }
+        assertThat(stateOf(review, "all")).isEqualTo("WAITING")
+        assertThat(stateOf(review, "problems")).isNull()
+        mvc.get("/api/app/nav").andExpect { jsonPath("$.inbox.tone") { value("ANSWER") } }
+
+        mvc.post("/api/replies/reviews/$review/publish") { contentType = MediaType.APPLICATION_JSON; content = text("Thanks!") }
+            .andExpect { status { isOk() } }
+        assertThat(stateOf(review, "all")).isEqualTo("PUBLISHED")
+
+        jdbc.update("UPDATE interactions SET moderation_state = 'REJECTED' WHERE review_id = ?", review)
+        assertThat(stateOf(review, "problems")).isEqualTo("NOT_ACCEPTED")
+        jdbc.update("UPDATE interactions SET moderation_state = 'APPROVED' WHERE review_id = ?", review)
+        assertThat(stateOf(review, "problems")).isNull()
+
+        jdbc.update("UPDATE response_publications SET status = 'FAILED' WHERE review_id = ?", review)
+        assertThat(stateOf(review, "problems")).isEqualTo("NOT_SENT")
+        // It has a reply, so an old failure is over.
+        jdbc.update("UPDATE response_publications SET created_at = now() - interval '8 days' WHERE review_id = ?", review)
+        assertThat(stateOf(review, "problems")).isNull()
+        assertThat(stateOf(review, "all")).isEqualTo("PUBLISHED")
+
+        jdbc.update("UPDATE response_publications SET status = 'IN_PROGRESS' WHERE review_id = ?", review)
+        assertThat(stateOf(review, "all")).isEqualTo("PUBLISHING")
+    }
+
     @Test
     fun `the card shows each location's average and count from its provider, and nothing after retention`() {
         val review = review()
