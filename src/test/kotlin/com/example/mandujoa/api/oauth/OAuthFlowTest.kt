@@ -5,12 +5,17 @@ import com.example.mandujoa.SignedInTestConfiguration
 import com.example.mandujoa.application.credentials.CredentialRef
 import com.example.mandujoa.application.credentials.TokenService
 import com.example.mandujoa.application.oauth.OAuthConnectService
+import com.example.mandujoa.application.retention.RetentionService
+import com.example.mandujoa.application.sync.SyncEngine
+import com.example.mandujoa.application.sync.SyncResult
+import com.example.mandujoa.application.sync.SyncTrigger
 import com.example.mandujoa.persistence.integration.ConnectedAccount
 import com.example.mandujoa.persistence.integration.ConnectedAccountRepository
 import com.example.mandujoa.provider.google.GoogleFakeServer
 import com.example.mandujoa.provider.google.GoogleFakeServer.json
 import com.example.mandujoa.provider.google.GoogleFakeServer.on
 import com.github.tomakehurst.wiremock.client.WireMock.aResponse
+import com.github.tomakehurst.wiremock.client.WireMock.absent
 import com.github.tomakehurst.wiremock.client.WireMock.containing
 import com.github.tomakehurst.wiremock.client.WireMock.equalTo
 import com.github.tomakehurst.wiremock.client.WireMock.get
@@ -38,7 +43,8 @@ import kotlin.random.Random
 /**
  * The Google OAuth connection flow end to end (ADR 0006, section 4): HTTP endpoints, the real
  * adapter against a fake Google server, and real PostgreSQL. Covers state and PKCE checks
- * (reuse, expiry, mismatch), `invalid_grant`, declined consent, reconnect and disconnect.
+ * (reuse, expiry, mismatch), `invalid_grant`, declined consent, reconnect (with the reviews that
+ * come back after it) and disconnect.
  */
 @SpringBootTest(properties = ["app.polling.enabled=false", "app.google.redirect-uri=http://localhost/api/oauth/google/callback"])
 @AutoConfigureMockMvc
@@ -47,6 +53,8 @@ class OAuthFlowTest(
     @Autowired private val mvc: MockMvc,
     @Autowired private val accounts: ConnectedAccountRepository,
     @Autowired private val tokens: TokenService,
+    @Autowired private val engine: SyncEngine,
+    @Autowired private val retention: RetentionService,
     @Autowired private val jdbc: JdbcTemplate,
 ) {
     companion object {
@@ -219,6 +227,100 @@ class OAuthFlowTest(
         assertThat(jdbc.queryForObject(
             "SELECT count(*) FROM polling_configurations WHERE connected_account_id = ? AND resource_type = 'LOCATIONS'",
             Int::class.java, now.id)).isEqualTo(1)
+    }
+
+    /** Google's side of a sync for [accountA]: one verified location with the six fixture reviews on two pages. */
+    private fun stubReviews() {
+        val location = "locations/${Random.nextLong(1_000_000_000, Long.MAX_VALUE)}"
+        server.on(get(urlPathEqualTo("/v1/$accountA")), aResponse().withStatus(200).withBody("{}"))
+        server.on(
+            get(urlPathEqualTo("/v1/$accountA/locations")),
+            aResponse().withHeader("Content-Type", "application/json").withBody(
+                """{"locations":[{"name":"$location","title":"Mandu Joa Gangnam","metadata":{"hasVoiceOfMerchant":true}}]}""",
+            ),
+        )
+        val reviews = "/v4/$accountA/$location/reviews"
+        server.on(get(urlPathEqualTo(reviews)).withQueryParam("pageToken", absent()), json("reviews-list-page1.json"))
+        server.on(get(urlPathEqualTo(reviews)).withQueryParam("pageToken", equalTo("rev-page-2")), json("reviews-list-page2.json"))
+    }
+
+    private fun connect() {
+        val (state, _) = start()
+        assertThat(callback("state" to state, "code" to code)).isEqualTo("/app/connections?oauth=connected")
+    }
+
+    private fun configuration(accountId: UUID, resourceType: String): UUID = jdbc.queryForObject(
+        "SELECT id FROM polling_configurations WHERE connected_account_id = ? AND resource_type = ?",
+        UUID::class.java, accountId, resourceType)!!
+
+    private fun sync(configurationId: UUID) =
+        assertThat(engine.sync(configurationId, SyncTrigger.MANUAL).status).isEqualTo(SyncResult.Status.SUCCEEDED)
+
+    /** Connects [accountA], finds its location and syncs its reviews; returns the account's ID. */
+    private fun connectAndSyncReviews(): UUID {
+        stubReviews()
+        connect()
+        val id = account(accountA).id
+        sync(configuration(id, "LOCATIONS"))
+        sync(configuration(id, "REVIEWS"))
+        return id
+    }
+
+    /** What the screens show of each review, with its reply. */
+    private fun reviews(accountId: UUID): List<Map<String, Any?>> = jdbc.queryForList(
+        """
+        SELECT r.external_review_id, r.reviewer_display_name, r.reviewer_profile_photo_url, r.reviewer_is_anonymous,
+               r.star_rating, r.comment, r.reply_status, i.body AS reply, r.content_purged_at
+        FROM reviews r JOIN business_locations l ON l.id = r.location_id
+        LEFT JOIN interactions i ON i.review_id = r.id AND i.interaction_type = 'OWNER_REPLY'
+        WHERE l.connected_account_id = ? ORDER BY r.external_review_id
+        """.trimIndent(), accountId)
+
+    private fun due(configurationId: UUID): Boolean = jdbc.queryForObject(
+        "SELECT next_run_at <= now() FROM polling_configurations WHERE id = ?", Boolean::class.java, configurationId)!!
+
+    @Test
+    fun `reconnecting after a disconnect brings back every review that retention purged`() {
+        val id = connectAndSyncReviews()
+        val before = reviews(id)
+        assertThat(before).hasSize(6)
+        assertThat(before.map { it["content_purged_at"] }).containsOnlyNulls()
+
+        mvc.post("/api/oauth/accounts/$id/disconnect").andExpect { status { isOk() } }
+        assertThat(retention.run().ran()).isTrue()
+        assertThat(reviews(id)).hasSize(6).allSatisfy {
+            assertThat(it["content_purged_at"]).isNotNull()
+            assertThat(listOf(it["reviewer_display_name"], it["star_rating"], it["comment"], it["reply"])).containsOnlyNulls()
+        }
+
+        connect()
+        val dueAtOnce = listOf("LOCATIONS", "REVIEWS").associateWith { due(configuration(id, it)) }
+        sync(configuration(id, "REVIEWS"))
+
+        val after = reviews(id)
+        assertThat(after.filter { it["content_purged_at"] != null }.map { it["external_review_id"] })
+            .describedAs("reviews still empty after the reconnect").isEmpty()
+        assertThat(after).isEqualTo(before)
+        assertThat(dueAtOnce).describedAs("the scheduler starts at once").isEqualTo(mapOf("LOCATIONS" to true, "REVIEWS" to true))
+    }
+
+    @Test
+    fun `a reconnect starts the sync over only when the account was not active`() {
+        val id = connectAndSyncReviews()
+        val config = configuration(id, "REVIEWS")
+        jdbc.update("UPDATE sync_cursors SET page_token = 'half-way' WHERE polling_configuration_id = ?", config)
+        fun position() = jdbc.queryForMap("SELECT high_watermark, page_token FROM sync_cursors WHERE polling_configuration_id = ?", config)
+        val before = position()
+        assertThat(before["high_watermark"]).isNotNull()
+
+        connect() // still active: nothing was missed or purged
+        assertThat(position()).isEqualTo(before)
+        assertThat(due(config)).isFalse()
+
+        jdbc.update("UPDATE connected_accounts SET status = 'REAUTH_REQUIRED' WHERE id = ?", id)
+        connect()
+        assertThat(position().values).containsOnlyNulls()
+        assertThat(due(config)).isTrue()
     }
 
     @Test
